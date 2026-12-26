@@ -68,6 +68,8 @@ def check_signer(context,signer):
 
 
 class RetentionSender(WitnessedMixedLedger):
+    retention = r.DEFAULT
+    delivery_codec = delivery.DEFAULT
     storage_profile='witnessed-mixed-retention-sender-v2'
     descriptor_fields=MixedDeliveryLedger.descriptor_fields
 
@@ -103,14 +105,14 @@ class RetentionSender(WitnessedMixedLedger):
         row=self.db.execute('SELECT * FROM v2_routes WHERE context_hash=?',(context_hash,)).fetchone()
         if row is None:raise Rejected('V2_UNKNOWN_ROUTE')
         if live and row['revoked']:raise Rejected('V2_ROUTE_REVOKED')
-        context=decode(row['context']);r.validate_context(context)
-        if (r.context_hash(context)!=row['context_hash'] or context['deployment']!=self.vault.deployment_id or
+        context=decode(row['context']);self.retention.validate_context(context)
+        if (self.retention.context_hash(context)!=row['context_hash'] or context['deployment']!=self.vault.deployment_id or
             context['sender_authority'].hex()!=self.namespace or
             any(context[k]!=row[k] for k in ('tenant','recipient','gateway','session'))):raise Rejected('V2_ROUTE_BINDING')
         return row,context
 
     def register_context(self,context):
-        r.validate_context(context);digest=r.context_hash(context)
+        self.retention.validate_context(context);digest=self.retention.context_hash(context)
         if context['deployment']!=self.vault.deployment_id or context['sender_authority'].hex()!=self.namespace:
             raise Rejected('V2_ROUTE_BINDING')
         with self.tx():
@@ -121,7 +123,7 @@ class RetentionSender(WitnessedMixedLedger):
                 if old['revoked']:raise Rejected('V2_ROUTE_REVOKED')
                 return digest
             self.db.execute('INSERT INTO v2_routes VALUES(?,?,?,?,?,?,?,?,?,?,?,NULL,0)',
-                (digest,context['tenant'],context['recipient'],context['gateway'],context['session'],encode(context),u64(0),u64(0),r.genesis(context),u64(0),r.genesis(context)))
+                (digest,context['tenant'],context['recipient'],context['gateway'],context['session'],encode(context),u64(0),u64(0),self.retention.genesis(context),u64(0),self.retention.genesis(context)))
         return digest
 
     def revoke_context(self,digest):
@@ -174,9 +176,9 @@ class RetentionSender(WitnessedMixedLedger):
             return dict(row),False
         if op['state']!='COMMITTED':raise Rejected('NOT_COMMITTED')
         high=number(route['high'])
-        if high==r.MAX_SEQ:raise Rejected('V2_SEQUENCE_EXHAUSTED')
-        seq=high+1;did=r.delivery_id(context,seq);now=self.now();expiry=self.delivery_expiry(op,root,now,ttl)
-        descriptor=delivery.descriptor(context,seq=seq,operation=oid,issued_at=now,expires_at=expiry,
+        if high==self.retention.MAX_SEQ:raise Rejected('V2_SEQUENCE_EXHAUSTED')
+        seq=high+1;did=self.retention.delivery_id(context,seq);now=self.now();expiry=self.delivery_expiry(op,root,now,ttl)
+        descriptor=self.delivery_codec.descriptor(context,seq=seq,operation=oid,issued_at=now,expires_at=expiry,
             shape=self.descriptor_fields(tenant,oid,op['digest']))
         self.db.execute('INSERT INTO deliveries(tenant,id,operation_id,recipient,result_digest,gateway,session,issued_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?)',
             (tenant,did,oid,context['recipient'],op['result_digest'],context['gateway'],context['session'],now,expiry))
@@ -195,9 +197,9 @@ class RetentionSender(WitnessedMixedLedger):
         ticket=self.ticket(row);_,context=self.route(row['context_hash'])
         if any(ticket[k]!=context[k] for k in ('tenant','recipient','gateway','session')):raise Rejected('V2_TICKET_ROUTE')
         op=self.db.execute('SELECT digest FROM operations WHERE tenant=? AND id=?',(ticket['tenant'],ticket['operation_id'])).fetchone()
-        expected=delivery.descriptor(context,seq=number(row['seq']),operation=ticket['operation_id'],issued_at=ticket['issued_at'],expires_at=ticket['expires_at'],
+        expected=self.delivery_codec.descriptor(context,seq=number(row['seq']),operation=ticket['operation_id'],issued_at=ticket['issued_at'],expires_at=ticket['expires_at'],
             shape=self.descriptor_fields(ticket['tenant'],ticket['operation_id'],op['digest']))
-        if expected!=row['descriptor'] or row['id']!=r.delivery_id(context,number(row['seq'])):raise Rejected('V2_DESCRIPTOR_BINDING')
+        if expected!=row['descriptor'] or row['id']!=self.retention.delivery_id(context,number(row['seq'])):raise Rejected('V2_DESCRIPTOR_BINDING')
         return ticket,context
 
     def prepare_envelope(self,tenant,did,signer,fault=lambda point:None):
@@ -211,13 +213,13 @@ class RetentionSender(WitnessedMixedLedger):
             op=self.op(tenant,ticket['operation_id'])
             if op['state']!='COMMITTED' or op['result_digest']!=ticket['result_digest']:raise Rejected('RESULT_UNAVAILABLE')
             if row['envelope'] is None:
-                raw=delivery.envelope(row['descriptor'],op['result'],context,signer)
+                raw=self.delivery_codec.envelope(row['descriptor'],op['result'],context,signer)
                 self.db.execute("UPDATE v2_outbox SET envelope=?,state='READY' WHERE tenant=? AND id=?",(self.seal('envelope',row,raw),tenant,did))
             else:
                 # Validate signer even on retry; no untrusted replacement key.
                 check_signer(context,signer)
                 raw=self.open('envelope',row)
-            parsed=delivery.parse_envelope(raw,context)
+            parsed=self.delivery_codec.parse_envelope(raw,context)
             if parsed['descriptor']!=row['descriptor'] or parsed['result']!=op['result']:raise Rejected('V2_OUTPUT_BINDING')
             self.db.execute('UPDATE deliveries SET handoff_admitted=1 WHERE tenant=? AND id=?',(tenant,did))
             fault('before_v2_envelope_commit')
@@ -228,10 +230,10 @@ class RetentionSender(WitnessedMixedLedger):
             row=self.outbox(tenant,did);ticket,context=self.validate_descriptor_binding(row)
             if self.now()<ticket['expires_at']:raise Rejected('TERMINAL_NOT_EXPIRED')
             if row['state'] not in ('ACCEPTED','CLOSED') and row['seq']!=self.first_pending(row):raise Rejected('V2_DELIVERY_ORDER')
-            expected_hash=b'' if row['envelope'] is None else r.sha(self.open('envelope',row))
-            raw=self.open('control',row) if row['control'] is not None else delivery.control(row['descriptor'],expected_hash,context,signer)
+            expected_hash=b'' if row['envelope'] is None else self.retention.sha(self.open('envelope',row))
+            raw=self.open('control',row) if row['control'] is not None else self.delivery_codec.control(row['descriptor'],expected_hash,context,signer)
             check_signer(context,signer)
-            parsed=delivery.parse_control(raw,context)
+            parsed=self.delivery_codec.parse_control(raw,context)
             if parsed['descriptor']!=row['descriptor'] or parsed['envelope_hash']!=expected_hash:raise Rejected('V2_CONTROL_BINDING')
             if row['control'] is None:self.db.execute('UPDATE v2_outbox SET control=? WHERE tenant=? AND id=?',(self.seal('control',row,raw),tenant,did))
             fault('before_v2_control_commit')
@@ -240,9 +242,9 @@ class RetentionSender(WitnessedMixedLedger):
     def confirm(self,tenant,did,request,ack,fault=lambda point:None):
         with self.tx():
             row=self.outbox(tenant,did);_,context=self.route(row['context_hash'])
-            req=delivery.parse_attempt(request,context);kind='envelope' if req['kind']=='DELIVERY' else 'control'
+            req=self.delivery_codec.parse_attempt(request,context);kind='envelope' if req['kind']=='DELIVERY' else 'control'
             if row[kind] is None or req['body']!=self.open(kind,row):raise Rejected('V2_UNPREPARED_EVIDENCE')
-            raw=delivery.parse_receipt(ack,request,context);fact=r.parse_fact(raw,context)
+            raw=self.delivery_codec.parse_receipt(ack,request,context);fact=self.retention.parse_fact(raw,context)
             if row['fact'] is not None:
                 if self.open('fact',row)!=raw:raise Rejected('V2_FACT_CONFLICT')
                 return fact['outcome']
@@ -252,23 +254,23 @@ class RetentionSender(WitnessedMixedLedger):
             for later in self.db.execute('SELECT * FROM v2_outbox WHERE context_hash=? AND seq>? ORDER BY seq',(row['context_hash'],u64(front))):
                 if later['fact'] is None:break
                 if number(later['seq'])!=front+1:raise Rejected('V2_SEQUENCE_GAP')
-                front+=1;root=r.extend_prefix(root,self.open('fact',later),context,front)
+                front+=1;root=self.retention.extend_prefix(root,self.open('fact',later),context,front)
             self.db.execute('UPDATE v2_routes SET confirmed=?,confirmed_root=? WHERE context_hash=?',(u64(front),root,row['context_hash']))
             fault('before_v2_confirmation_commit')
         fault('after_v2_confirmation_commit');return fact['outcome']
 
     def archive_root(self,digest,target):
-        r.uint(target);_,context=self.route(digest);root=r.genesis(context);seq=0
+        self.retention.uint(target);_,context=self.route(digest);root=self.retention.genesis(context);seq=0
         for row in self.db.execute('SELECT * FROM v2_outbox WHERE context_hash=? AND seq<=? ORDER BY seq',(digest,u64(target))):
             seq+=1
             if number(row['seq'])!=seq or row['fact'] is None:raise Rejected('V2_ARCHIVE_GAP')
-            root=r.extend_prefix(root,self.open('fact',row),context,seq)
+            root=self.retention.extend_prefix(root,self.open('fact',row),context,seq)
         if seq!=target:raise Rejected('V2_ARCHIVE_GAP')
         return root
 
     def prepare_retirement(self,digest,target,signer,fault=lambda point:None):
         with self.tx():
-            route,context=self.route(digest);r.uint(target,1);base=number(route['retired'])
+            route,context=self.route(digest);self.retention.uint(target,1);base=number(route['retired'])
             if not base<target<=number(route['confirmed']):raise Rejected('V2_UNCONFIRMED_RETIREMENT')
             target_root=self.archive_root(digest,target)
             old=self.db.execute('SELECT offer FROM v2_retire_offers WHERE context_hash=? AND base=? AND target=?',(digest,u64(base),u64(target))).fetchone()
@@ -276,10 +278,10 @@ class RetentionSender(WitnessedMixedLedger):
                 check_signer(context,signer)
                 raw=self.vault.open('v2-retire-offer',(digest,base,target),old['offer'])
             else:
-                raw=r.offer(context,base,route['retired_root'],target,target_root,signer)
+                raw=self.retention.offer(context,base,route['retired_root'],target,target_root,signer)
                 sealed=self.vault.seal('v2-retire-offer',(digest,base,target),raw)
                 self.db.execute('INSERT INTO v2_retire_offers VALUES(?,?,?,?)',(digest,u64(base),u64(target),sealed))
-            parsed=r.parse_offer(raw,context)
+            parsed=self.retention.parse_offer(raw,context)
             if parsed['base']!=base or parsed['target']!=target or parsed['base_root']!=route['retired_root'] or parsed['target_root']!=target_root:
                 raise Rejected('V2_RETIREMENT_BINDING')
             fault('before_v2_retirement_offer_commit')
@@ -287,14 +289,14 @@ class RetentionSender(WitnessedMixedLedger):
 
     def confirm_retirement(self,digest,request,ack,fault=lambda point:None):
         with self.tx():
-            route,context=self.route(digest);checkpoint=r.parse_checkpoint(ack,request,context)
+            route,context=self.route(digest);checkpoint=self.retention.parse_checkpoint(ack,request,context)
             if checkpoint['high']>number(route['high']):raise Rejected('V2_RECEIVER_AHEAD_OF_ADMISSION')
             if checkpoint['status']=='RETIRE_ACK':
-                offered=r.parse_offer(r.parse_retire_attempt(request,context)['offer'],context)
+                offered=self.retention.parse_offer(self.retention.parse_retire_attempt(request,context)['offer'],context)
                 saved=self.db.execute('SELECT offer FROM v2_retire_offers WHERE context_hash=? AND base=? AND target=?',(digest,u64(offered['base']),u64(offered['target']))).fetchone()
-                if saved is None or self.vault.open('v2-retire-offer',(digest,offered['base'],offered['target']),saved[0])!=r.parse_retire_attempt(request,context)['offer']:
+                if saved is None or self.vault.open('v2-retire-offer',(digest,offered['base'],offered['target']),saved[0])!=self.retention.parse_retire_attempt(request,context)['offer']:
                     raise Rejected('V2_UNKNOWN_RETIREMENT_OFFER')
-            floor,root=r.reconcile_checkpoint(ack,request,context,known_floor=number(route['retired']),confirmed=number(route['confirmed']),
+            floor,root=self.retention.reconcile_checkpoint(ack,request,context,known_floor=number(route['retired']),confirmed=number(route['confirmed']),
                 archived_root=self.archive_root(digest,checkpoint['floor']))
             evidence=None if floor==0 else self.vault.seal('v2-retirement-checkpoint',(digest,),encode({'request':request,'ack':ack}))
             self.db.execute('UPDATE v2_routes SET retired=?,retired_root=?,retirement_evidence=? WHERE context_hash=?',(u64(floor),root,evidence,digest))
@@ -312,15 +314,15 @@ class RetentionSender(WitnessedMixedLedger):
             for row in rows:
                 ticket,ctx=self.validate_descriptor_binding(row)
                 if row['envelope'] is not None:
-                    env=delivery.parse_envelope(self.open('envelope',row),ctx);op=self.op(row['tenant'],ticket['operation_id'])
+                    env=self.delivery_codec.parse_envelope(self.open('envelope',row),ctx);op=self.op(row['tenant'],ticket['operation_id'])
                     if env['descriptor']!=row['descriptor'] or env['result']!=op['result'] or not ticket['handoff_admitted']:errors.append('V2_OUTPUT_BINDING')
                 if row['control'] is not None:
-                    ctl=delivery.parse_control(self.open('control',row),ctx)
-                    if ctl['descriptor']!=row['descriptor'] or ctl['envelope_hash']!=(b'' if row['envelope'] is None else r.sha(self.open('envelope',row))):errors.append('V2_CONTROL_BINDING')
+                    ctl=self.delivery_codec.parse_control(self.open('control',row),ctx)
+                    if ctl['descriptor']!=row['descriptor'] or ctl['envelope_hash']!=(b'' if row['envelope'] is None else self.retention.sha(self.open('envelope',row))):errors.append('V2_CONTROL_BINDING')
                 if row['fact'] is not None:
-                    raw=self.open('fact',row);fact=r.parse_fact(raw,ctx);saved=decode(self.open('acknowledgement',row))
-                    if set(saved)!={'request','ack'} or delivery.parse_receipt(saved['ack'],saved['request'],ctx)!=raw or fact['outcome']!=row['state']:errors.append('V2_FACT_BINDING')
-                    req=delivery.parse_attempt(saved['request'],ctx);kind='envelope' if req['kind']=='DELIVERY' else 'control'
+                    raw=self.open('fact',row);fact=self.retention.parse_fact(raw,ctx);saved=decode(self.open('acknowledgement',row))
+                    if set(saved)!={'request','ack'} or self.delivery_codec.parse_receipt(saved['ack'],saved['request'],ctx)!=raw or fact['outcome']!=row['state']:errors.append('V2_FACT_BINDING')
+                    req=self.delivery_codec.parse_attempt(saved['request'],ctx);kind='envelope' if req['kind']=='DELIVERY' else 'control'
                     if row[kind] is None or req['body']!=self.open(kind,row):errors.append('V2_REQUEST_EVIDENCE')
                     if actual_confirmed==number(row['seq'])-1:actual_confirmed+=1
             if actual_confirmed!=confirmed:errors.append('V2_CONFIRMED_FRONTIER')
@@ -328,10 +330,10 @@ class RetentionSender(WitnessedMixedLedger):
             if retired:
                 saved=decode(self.vault.open('v2-retirement-checkpoint',(route['context_hash'],),route['retirement_evidence']))
                 if set(saved)!={'request','ack'}:raise Rejected('V2_CHECKPOINT_EVIDENCE')
-                checkpoint=r.parse_checkpoint(saved['ack'],saved['request'],context)
+                checkpoint=self.retention.parse_checkpoint(saved['ack'],saved['request'],context)
                 if checkpoint['floor']!=retired or checkpoint['root']!=route['retired_root'] or checkpoint['high']>high:errors.append('V2_CHECKPOINT_BINDING')
                 if checkpoint['status']=='RETIRE_ACK':
-                    request=r.parse_retire_attempt(saved['request'],context);offered=r.parse_offer(request['offer'],context)
+                    request=self.retention.parse_retire_attempt(saved['request'],context);offered=self.retention.parse_offer(request['offer'],context)
                     original=self.db.execute('SELECT offer FROM v2_retire_offers WHERE context_hash=? AND base=? AND target=?',
                         (route['context_hash'],u64(offered['base']),u64(offered['target']))).fetchone()
                     if original is None or self.vault.open('v2-retire-offer',(route['context_hash'],offered['base'],offered['target']),original[0])!=request['offer']:
@@ -345,7 +347,7 @@ class RetentionSender(WitnessedMixedLedger):
             if req['context_hash']!=row['context_hash'] or req['operation_id']!=ticket['operation_id'] or ticket['expires_at']-ticket['issued_at']>req['ttl']:errors.append('V2_REQUEST_BINDING')
         for stored in self.db.execute('SELECT * FROM v2_retire_offers'):
             base,target=number(stored['base']),number(stored['target']);route,ctx=self.route(stored['context_hash'])
-            raw=self.vault.open('v2-retire-offer',(stored['context_hash'],base,target),stored['offer']);obj=r.parse_offer(raw,ctx)
+            raw=self.vault.open('v2-retire-offer',(stored['context_hash'],base,target),stored['offer']);obj=self.retention.parse_offer(raw,ctx)
             if (obj['base']!=base or obj['target']!=target or target>number(route['confirmed']) or
                 obj['base_root']!=self.archive_root(stored['context_hash'],base) or obj['target_root']!=self.archive_root(stored['context_hash'],target)):
                 errors.append('V2_RETIREMENT_BINDING')

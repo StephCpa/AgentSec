@@ -38,7 +38,8 @@ def digest(raw):
 
 
 class Lab:
-    def __init__(self, root, depth=3, cap=3, peer=PEER, pin=SERVER_CERT, remote=None):
+    def __init__(self, root, depth=3, cap=3, peer=PEER, pin=SERVER_CERT, remote=None,
+                 ledger_type=None, delivery_context=None):
         if not 1 <= depth <= 8:
             raise ValueError('expected 1..8 credentials')
         self.path, self.peer = root/'db', peer
@@ -48,7 +49,7 @@ class Lab:
         self.now = 100
         self.opts = dict(clock=lambda: self.now, vault=vault(), witness=self.w,
                          crypto_profile=PQ_CANDIDATE.profile_id)
-        self.g = g = ledger.create(self.path, **self.opts)
+        self.g = g = (ledger_type or ledger).create(self.path, **self.opts)
         g.provision_domain('t', 'domain', 3, 4*E, 4*D)
         g.authorize_root('t', 'domain', 'root', 'manager', 'reader', expires_at=1000)
         g.install_catalog('t', 'domain', 'cat', ['one', 'two', 'three', 'four'])
@@ -63,7 +64,8 @@ class Lab:
             g.install_key('t', name.encode(), name, 'root' if name == 'authority' else 'instance',
                           public(key))
         g.bind_root_authority('t', 'root', b'authority')
-        g.bind_root_delivery('t', 'root', g.register_context(context()[0]))
+        route = context()[0] if delivery_context is None else delivery_context
+        g.bind_root_delivery('t', 'root', g.register_context(route))
         g.configure_gateway(SERVER_KID, public(self.server), pin)
         g.enroll_public('t', self.actor.encode(), 'domain', peer,
                         ['challenge', 'submit', 'poll', 'final', 'cancel'])

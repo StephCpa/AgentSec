@@ -351,6 +351,8 @@ class RecipientTLSService:
         # Fail startup if the configured TLS identity is not the signed destination.
         inbox=inbox_factory()
         try:
+            if getattr(inbox,'transport_magic',b'DLV1')!=b'DLV1':
+                raise Rejected('INVALID_DELIVERY_PROTOCOL')
             if self.fingerprint!=inbox.route['receiver_cert'] or public(signer)!=inbox.route['receiver_key']:
                 raise Rejected('WRONG_RECIPIENT_IDENTITY')
         finally:inbox.close()
@@ -363,7 +365,10 @@ class RecipientTLSService:
                     with outer.context.wrap_socket(self.request,server_side=True) as channel:
                         peer=hashlib.sha256(channel.getpeercert(binary_form=True)).digest()
                         request=recv_packet(channel,deadline);inbox=outer.inbox_factory()
-                        try:ack=inbox.accept(request,peer,outer.signer,outer.fault)
+                        try:
+                            if getattr(inbox,'transport_magic',b'DLV1')!=b'DLV1':
+                                raise Rejected('INVALID_DELIVERY_PROTOCOL')
+                            ack=inbox.accept(request,peer,outer.signer,outer.fault)
                         finally:inbox.close()
                         outer.fault('before_ack_send');send_packet(channel,ack,deadline)
                 except (OSError,Rejected):return

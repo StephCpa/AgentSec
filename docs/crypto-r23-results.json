@@ -1,0 +1,184 @@
+{
+  "format": "agentsec-r23-r31-research-v1",
+  "base_commit": "404c107cd185c8d571fa6c25a5c14a68d28b2c6e",
+  "sqlite": "3.55.0",
+  "rdq3": {
+    "unit": "bytes",
+    "signed_codec_sample": {
+      "descriptor": 5253,
+      "envelope": 9222,
+      "control": 8748,
+      "attempt": 12721,
+      "terminal": 12247,
+      "fact": 383,
+      "receipt": 3915,
+      "final_query": 3576,
+      "final_reply": 3916,
+      "offer": 3553,
+      "retire_attempt": 7040,
+      "checkpoint": 3610,
+      "confirmation_plaintext": 16655,
+      "retirement_plaintext": 10669,
+      "confirmation_ciphertext": 16691,
+      "retirement_ciphertext": 10705
+    },
+    "remote_capacity": {
+      "basis": "rdq3-field-bounds-canonical-image-v1",
+      "frame_bytes": 16384,
+      "field_limits": {
+        "fact": 512,
+        "evidence": 10240,
+        "last_offer": 4096
+      },
+      "encrypted_field_bytes": 10276,
+      "metadata_bytes": 18835,
+      "live_row_bytes": 21781,
+      "window": 769,
+      "image_limit": 16777216,
+      "bound_bytes": 16768424,
+      "safe_window_upper_limit": 769
+    },
+    "one_more_bound": 16790205,
+    "synthetic_serializer_bytes": 16768423,
+    "serializer_fixture_is_valid_event_history": false
+  },
+  "continuity_model": {
+    "model": "AgentSec-R3.1-offline",
+    "approved_signed_credentials": 6,
+    "caps_in_fixed_cost_units": [
+      3,
+      2,
+      1,
+      2
+    ],
+    "unit": {
+      "epsilon": 700000,
+      "delta": 8388608
+    },
+    "runs": [
+      {
+        "plan": [
+          "first",
+          "first",
+          "second"
+        ],
+        "states": 15696,
+        "events_per_state": 32,
+        "transitions": 502272,
+        "stale_rejections": 64756,
+        "outcomes": {
+          "ADVANCED": 8520,
+          "BURNED": 10240,
+          "CANCELED": 5120,
+          "COMMITTED": 10240,
+          "CONFLICT": 68616,
+          "DENIED": 55596,
+          "EXISTING": 14468,
+          "FULL": 1700,
+          "INACTIVE": 51120,
+          "NO_CHANGE": 189360,
+          "RECOVERED": 5120,
+          "RESERVED": 986,
+          "REVOKED": 47088,
+          "STALE_WORKER": 10240,
+          "STARTED": 986,
+          "WRONG_PHASE": 22872
+        }
+      },
+      {
+        "plan": [
+          "first",
+          "second",
+          "second"
+        ],
+        "states": 20896,
+        "events_per_state": 32,
+        "transitions": 668672,
+        "stale_rejections": 88636,
+        "outcomes": {
+          "ADVANCED": 11320,
+          "BURNED": 14400,
+          "CANCELED": 7200,
+          "COMMITTED": 14400,
+          "CONFLICT": 91416,
+          "DENIED": 74376,
+          "EXISTING": 19518,
+          "FULL": 1950,
+          "INACTIVE": 67920,
+          "NO_CHANGE": 248640,
+          "RECOVERED": 7200,
+          "RESERVED": 1386,
+          "REVOKED": 62688,
+          "STALE_WORKER": 14400,
+          "STARTED": 1386,
+          "WRONG_PHASE": 30472
+        }
+      }
+    ]
+  },
+  "continuity_cas": {
+    "cas": [
+      "RESERVED",
+      "WITNESS_CAS_CONFLICT"
+    ],
+    "explicit_resubmit": "FULL",
+    "head_seq": 5,
+    "held": [
+      1,
+      1,
+      0,
+      1
+    ],
+    "spent": [
+      1,
+      1,
+      1,
+      0
+    ]
+  },
+  "signing_interop": {
+    "passed": true,
+    "scheme": "ML-DSA-65",
+    "contexts": 26,
+    "roles": 7,
+    "python_to_node": {
+      "accepted": 26,
+      "rejected": 650
+    },
+    "node_to_python": {
+      "accepted": 26,
+      "rejected": 650
+    },
+    "node": "v24.24.0",
+    "node_openssl": "3.5.10",
+    "python": "3.12.16",
+    "cryptography": "50.0.0",
+    "python_openssl": "OpenSSL 4.0.1 9 Jun 2026",
+    "source_sha256": {
+      "r2_interop.py": "9df02ea6a41b102203aa8d4a246912d2a71a3c14fecdaf8fbb437b3c97bbc3b9",
+      "pq_wire.py": "9c261caddc443365685cce4e6fc7bb8d229277b0954c7cd9b3004712d7660f71",
+      "wire.py": "0ef3aac0a30a19b547d6be08aa0340202da0b0dcf7c5254546c8a15f7937c96b",
+      "crypto_profiles.py": "f9156af2876820829e9db5e8f4267353f03190beb93f6f3eb60ed1b399160017"
+    },
+    "scope": "Independent fixture encoding; both libraries use OpenSSL. Fixed CBOR payload only; no authorization or transport claim."
+  },
+  "source_sha256": {
+    "outputs/agent-cryptography-design-20261025/prototype/continuity_model.py": "52d22c2788b534182caf64f5290c6976fb2c27f3cd70817e550a69f93dfe32c1",
+    "outputs/agent-cryptography-design-20261025/prototype/continuity_store.py": "e44812940d688d805f8e6355b0a109209a32768beb6117e56201938ebe011d82",
+    "outputs/agent-cryptography-design-20261025/prototype/delivery_transport.py": "16bfd813968a99eb400c453abf1c9442e95adde243e96b83d106019f4aaa91a9",
+    "outputs/agent-cryptography-design-20261025/prototype/pq_delivery_transport.py": "42f9907ae005a545c6a664e6a36f5a7f46c1f99560b0c58d73fc82c4b6ed3278",
+    "outputs/agent-cryptography-design-20261025/prototype/pq_retention.py": "8a3abfb15d844d6db432e99aae47421a4023bcee43910b815f3a5497ac32b8c9",
+    "outputs/agent-cryptography-design-20261025/prototype/pq_witness.py": "5179ce62e072bd822fe0cd0efbb859aeacbd526875916a022038028b156eaa49",
+    "outputs/agent-cryptography-design-20261025/prototype/retention_archive.py": "021f594e9ea16cc729d52a067ec3692974aa13806712bdb27eb3a27a2df3c56d",
+    "outputs/agent-cryptography-design-20261025/prototype/retention_delivery.py": "fc6417226347792f7174626185a3015db8de1912c450125b52946216f0756563",
+    "outputs/agent-cryptography-design-20261025/prototype/retention_recipient.py": "b28b21b9b8f6414cc0f843788488e8efbfd3bb09b1335f2dfbb1ab133900f4a7",
+    "outputs/agent-cryptography-design-20261025/prototype/retention_sender.py": "262ab8a6adc0e75172255c2af230ed9d6060074fb7cc6b00de870c95e43f0687",
+    "outputs/agent-cryptography-design-20261025/prototype/retention_wire.py": "ef7f1838125ffbd02afda4e693f4060674aee50d9daab9075cf15bbe5523b90b",
+    "outputs/agent-cryptography-design-20261025/prototype/witness_transport.py": "f50debac8a67ca71289945dada2c977eb90893b319f068a52480b24a8b268c21",
+    "tests/test_continuity_store.py": "97faff7bff2718a1a7d3d90082f46c0e7f33a5f0b209e9b8ed3b24d5f02173a9",
+    "tests/test_crypto_continuity.py": "1341e52cb516f29e840706186eb5182121ad76e2c005c3675f7f6944ce9d9ee0",
+    "tests/test_crypto_r2.py": "3c46e0871c7e0d72e9db4c2c63b7a7073e9ad834e0357a106fd206f6497d817e",
+    "tests/test_pq_retention.py": "aec932926dcb352da416283e0bd261175f1657b85a054d5a571cd147eb73e6bb",
+    "tests/test_pq_witness.py": "b8b99664e90fa99f3bd4c06948d07a241cf16bc710f91201ff3d8f4fd5779563"
+  }
+}

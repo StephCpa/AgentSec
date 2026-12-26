@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from encrypted_ledger import StateVault
 from delivery_transport import public
 from ledger import Rejected
-from wire import encode,decode,inspect_sign1
+from wire import encode,decode
 from witnessed_ledger import WitnessedLedger,ANCHOR_SCHEMA
 import witnessed_ledger as witness_storage
 from witnessed_recipient import WitnessedMixedRecipientInbox
@@ -36,10 +36,10 @@ CREATE TABLE v2_recipient_live (
 '''
 
 
-def capacity_certificate(context,profile,key_check,trusted_schema,*,image_limit=None):
+def capacity_certificate(context,profile,key_check,trusted_schema,*,image_limit=None,codec=r.DEFAULT):
     """Conservative byte bound for ONE current canonical recipient image.
 
-    Every stored fact, evidence and latest offer is parsed through the 8192-byte
+    Each fact, evidence and last offer passes its codec-specific
     frame gate; StateVault adds exactly 36 bytes. pack_cell hex doubles bytes.
     Fill all bounded cells to these limits, and use the exact trusted schema,
     context and fixed configuration. No signatures/encryption are needed to
@@ -50,22 +50,24 @@ def capacity_certificate(context,profile,key_check,trusted_schema,*,image_limit=
     This sufficient admission bound is deliberately not a maximum legal W.
     SQLite/WAL, backups, transient memory and witness/sender history excluded.
     """
-    r.validate_context(context)
+    codec.validate_context(context)
     cap=witness_storage.MAX_IMAGE if image_limit is None else image_limit
     if type(cap) is not int or not 0<cap<=witness_storage.MAX_IMAGE:
         raise Rejected('V2_CAPACITY_LIMIT')
     objects,tables=trusted_schema
-    ciphertext_limit=r.MAX_FRAME+36
+    ciphertext_limit=max(codec.FACT_LIMIT,codec.EVIDENCE_LIMIT,codec.OFFER_LIMIT)+36
     meta=[1,profile,encode(context),key_check,context['receiver_authority'].hex(),
-          b'\xff'*8,b'\xff'*8,b'\xff'*32,r.MAX_TIME,b'\xff'*ciphertext_limit]
-    live=[b'\xff'*8,'f'*64,b'\xff'*ciphertext_limit,b'\xff'*ciphertext_limit]
+          b'\xff'*8,b'\xff'*8,b'\xff'*32,codec.MAX_TIME,b'\xff'*(codec.OFFER_LIMIT+36)]
+    live=[b'\xff'*8,'f'*64,b'\xff'*(codec.FACT_LIMIT+36),b'\xff'*(codec.EVIDENCE_LIMIT+36)]
     packed_meta=[witness_storage.pack_cell(x) for x in meta]
     packed_live=[witness_storage.pack_cell(x) for x in live]
     base=witness_storage.canonical(dict(format='agent-ledger-image-v1',schema=objects,columns=tables,
         rows={'v2_recipient_meta':[packed_meta],'v2_recipient_live':[]}))
     row_bytes=len(witness_storage.canonical(packed_live))+1
     metadata_bytes=len(base)
-    return dict(basis='v2-frame-bound-canonical-image-v1',frame_bytes=r.MAX_FRAME,
+    limits={} if codec is r.DEFAULT else dict(field_limits=dict(
+        fact=codec.FACT_LIMIT,evidence=codec.EVIDENCE_LIMIT,last_offer=codec.OFFER_LIMIT))
+    return dict(basis=codec.CAPACITY_BASIS,frame_bytes=codec.MAX_FRAME,**limits,
         encrypted_field_bytes=ciphertext_limit,metadata_bytes=metadata_bytes,live_row_bytes=row_bytes,
         window=context['window'],image_limit=cap,
         bound_bytes=metadata_bytes+context['window']*row_bytes,
@@ -73,6 +75,8 @@ def capacity_certificate(context,profile,key_check,trusted_schema,*,image_limit=
 
 
 class RetentionRecipient:
+    retention = r.DEFAULT
+    delivery_codec = delivery.DEFAULT
     inbox_profile='witnessed-mixed-retention-recipient-v2'
     schema=WitnessedLedger.schema
     state_image=WitnessedLedger.state_image
@@ -85,9 +89,9 @@ class RetentionRecipient:
     audit=WitnessedMixedRecipientInbox.audit
 
     def __init__(self,path,*,context,vault,clock,witness,witness_fault=lambda point:None,_initialize=False):
-        r.validate_context(context)
+        self.retention.validate_context(context)
         if type(vault) is not StateVault:raise Rejected('INVALID_STORAGE_VAULT')
-        self.path=str(path);self.context=decode(encode(context));self.context_hash=r.context_hash(self.context)
+        self.path=str(path);self.context=decode(encode(context));self.context_hash=self.retention.context_hash(self.context)
         self.namespace=self.context['receiver_authority'].hex();self.vault=vault;self.clock=clock;self.witness=witness
         self.witness_fault=witness_fault;self._base_anchor=None;self._tx_time=None
         # Same shape as existing transport adapters, but no service is started.
@@ -101,7 +105,7 @@ class RetentionRecipient:
             template.executescript(SCHEMA+ANCHOR_SCHEMA)
             self._trusted_schema=WitnessedLedger.schema(SimpleNamespace(db=template))
         finally:template.close()
-        self.capacity=capacity_certificate(self.context,self.inbox_profile,vault.key_check,self._trusted_schema)
+        self.capacity=capacity_certificate(self.context,self.inbox_profile,vault.key_check,self._trusted_schema,codec=self.retention)
         if self.capacity['bound_bytes']>self.capacity['image_limit']:
             raise Rejected('V2_RECIPIENT_CAPACITY')
         self.db=sqlite3.connect(str(path),timeout=10,isolation_level=None);self.db.row_factory=sqlite3.Row
@@ -110,7 +114,7 @@ class RetentionRecipient:
             if _initialize:
                 self.db.executescript(SCHEMA+ANCHOR_SCHEMA)
                 self.db.execute('INSERT INTO v2_recipient_meta VALUES(1,?,?,?,?,?,?,?,0,NULL)',
-                    (self.inbox_profile,encode(self.context),vault.key_check,self.namespace,u64(0),u64(0),r.genesis(self.context)))
+                    (self.inbox_profile,encode(self.context),vault.key_check,self.namespace,u64(0),u64(0),self.retention.genesis(self.context)))
             self.check_storage_profile()
         except BaseException:self.close();raise
 
@@ -133,15 +137,15 @@ class RetentionRecipient:
     def live_facts(self):return [self.open('fact',row) for row in self.db.execute('SELECT * FROM v2_recipient_live ORDER BY seq')]
 
     def audit_local(self):
-        self.check_storage_profile();state=self.state();r.uint(state['observed'],0,r.MAX_TIME)
-        r.validate_receiver_state(self.context,state['floor'],state['root'],state['high'],self.live_facts())
+        self.check_storage_profile();state=self.state();self.retention.uint(state['observed'],0,self.retention.MAX_TIME)
+        self.retention.validate_receiver_state(self.context,state['floor'],state['root'],state['high'],self.live_facts())
         for row in self.db.execute('SELECT * FROM v2_recipient_live ORDER BY seq'):
-            fact=delivery.verify_fact_evidence(self.open('fact',row),self.open('evidence',row),self.context)
+            fact=self.delivery_codec.verify_fact_evidence(self.open('fact',row),self.open('evidence',row),self.context)
             if fact['seq']!=number(row['seq']) or fact['delivery']!=row['id'] or fact['event_at']>state['observed']:
                 raise Rejected('V2_RECIPIENT_EVENT_BINDING')
         if state['floor']:
             raw=self.vault.open('v2-recipient-last-offer',(self.context_hash,),state['last_offer'])
-            offer=r.parse_offer(raw,self.context)
+            offer=self.retention.parse_offer(raw,self.context)
             if offer['target']!=state['floor'] or offer['target_root']!=state['root']:raise Rejected('V2_RECIPIENT_RETIREMENT_BINDING')
         return []
 
@@ -154,7 +158,7 @@ class RetentionRecipient:
         self.db.execute('BEGIN IMMEDIATE')
         try:
             self.check_storage_profile();self.begin_transaction_guard()
-            now=self.clock();r.uint(now,0,r.MAX_TIME)
+            now=self.clock();self.retention.uint(now,0,self.retention.MAX_TIME)
             if now<self.state()['observed']:raise Rejected('INBOX_CLOCK_ROLLBACK')
             self._tx_time=now;self.db.execute('UPDATE v2_recipient_meta SET observed=? WHERE singleton=1',(now,))
             self.db.execute('SAVEPOINT business')
@@ -170,36 +174,36 @@ class RetentionRecipient:
         finally:self._tx_time=None
 
     def _first_event(self,request,parsed,signer,fault):
-        body=delivery.parse_body(parsed['kind'],parsed['body'],self.context)
-        desc=delivery.parse_descriptor(body['descriptor'],self.context);seq=desc['seq']
+        body=self.delivery_codec.parse_body(parsed['kind'],parsed['body'],self.context)
+        desc=self.delivery_codec.parse_descriptor(body['descriptor'],self.context);seq=desc['seq']
         with self.tx():
             state=self.state();now=self._tx_time
             if seq<=state['floor']:raise Rejected('V2_RETIRED')
             if parsed['kind']=='TERMINAL' and now<desc['expires_at']:raise Rejected('TERMINAL_NOT_EXPIRED')
             old=self.db.execute('SELECT * FROM v2_recipient_live WHERE seq=?',(u64(seq),)).fetchone()
             if old:
-                raw=self.open('fact',old);fact=delivery.verify_fact_evidence(raw,self.open('evidence',old),self.context)
+                raw=self.open('fact',old);fact=self.delivery_codec.verify_fact_evidence(raw,self.open('evidence',old),self.context)
                 if parsed['kind']=='DELIVERY':
                     if fact['outcome']=='CLOSED':raise Rejected('V2_DELIVERY_CLOSED')
                     if self.open('evidence',old)!=parsed['body']:raise Rejected('V2_EVENT_CONFLICT')
-                    delivery.fact_matches_request(raw,request,self.context)
-                else:delivery.terminal_reply_fact(parsed['body'],raw,self.context)
+                    self.delivery_codec.fact_matches_request(raw,request,self.context)
+                else:self.delivery_codec.terminal_reply_fact(parsed['body'],raw,self.context)
             else:
-                if state['high']==r.MAX_SEQ:raise Rejected('V2_SEQUENCE_EXHAUSTED')
+                if state['high']==self.retention.MAX_SEQ:raise Rejected('V2_SEQUENCE_EXHAUSTED')
                 if seq!=state['high']+1:raise Rejected('V2_RECIPIENT_ORDER')
                 if state['high']-state['floor']>=self.context['window']:raise Rejected('V2_RECIPIENT_WINDOW_FULL')
-                raw=(delivery.accepted_fact(parsed['body'],now,self.context) if parsed['kind']=='DELIVERY'
-                     else delivery.closed_fact(parsed['body'],now,self.context))
+                raw=(self.delivery_codec.accepted_fact(parsed['body'],now,self.context) if parsed['kind']=='DELIVERY'
+                     else self.delivery_codec.closed_fact(parsed['body'],now,self.context))
                 self.db.execute('INSERT INTO v2_recipient_live VALUES(?,?,?,?)',
                     (u64(seq),desc['delivery'],self.seal('fact',seq,desc['delivery'],raw),self.seal('evidence',seq,desc['delivery'],parsed['body'])))
                 fault('after_v2_recipient_record')
                 self.db.execute('UPDATE v2_recipient_meta SET high=? WHERE singleton=1',(u64(seq),))
             fault('before_v2_recipient_event_commit')
         fault('after_v2_recipient_event_commit')
-        return delivery.receipt(raw,request,self.context,signer)
+        return self.delivery_codec.receipt(raw,request,self.context,signer)
 
     def _retire(self,request,parsed,signer,fault):
-        offer=r.parse_offer(parsed['offer'],self.context)
+        offer=self.retention.parse_offer(parsed['offer'],self.context)
         with self.tx():
             state=self.state()
             if offer['target']<=state['floor']:
@@ -208,7 +212,7 @@ class RetentionRecipient:
                 if offer['target']==state['floor'] and offer['target_root']!=state['root']:
                     raise Rejected('RETENTION_PREFIX_MISMATCH')
             else:
-                next_state=r.retirement_transition(parsed['offer'],self.context,floor=state['floor'],root=state['root'],
+                next_state=self.retention.retirement_transition(parsed['offer'],self.context,floor=state['floor'],root=state['root'],
                     high=state['high'],live=self.live_facts())
                 self.db.execute('DELETE FROM v2_recipient_live WHERE seq<=?',(u64(next_state['floor']),))
                 fault('after_v2_recipient_delete')
@@ -217,7 +221,7 @@ class RetentionRecipient:
                     (u64(next_state['floor']),next_state['root'],last))
             fault('before_v2_recipient_retire_commit');result=self.state()
         fault('after_v2_recipient_retire_commit')
-        return r.checkpoint(request,self.context,'RETIRE_ACK',floor=result['floor'],root=result['root'],high=result['high'],key=signer)
+        return self.retention.checkpoint(request,self.context,'RETIRE_ACK',floor=result['floor'],root=result['root'],high=result['high'],key=signer)
 
     def _query(self,request,parsed,signer,fault):
         with self.tx():
@@ -226,26 +230,26 @@ class RetentionRecipient:
                 if parsed['seq']<=state['floor']:raise Rejected('V2_RETIRED')
                 row=self.db.execute('SELECT * FROM v2_recipient_live WHERE seq=?',(u64(parsed['seq']),)).fetchone()
                 if row is None:raise Rejected('V2_NO_FINAL_RECORD')
-                raw=self.open('fact',row);delivery.verify_fact_evidence(raw,self.open('evidence',row),self.context)
+                raw=self.open('fact',row);self.delivery_codec.verify_fact_evidence(raw,self.open('evidence',row),self.context)
             elif parsed['kind']=='RETIRED' and parsed['seq']>state['floor']:raise Rejected('RETENTION_NOT_RETIRED')
             fault('before_v2_recipient_query_commit')
         fault('after_v2_recipient_query_commit')
-        if parsed['kind']=='FINAL':return r.final_receipt(raw,request,self.context,signer)
-        return r.checkpoint(request,self.context,parsed['kind'],floor=state['floor'],root=state['root'],high=state['high'],key=signer)
+        if parsed['kind']=='FINAL':return self.retention.final_receipt(raw,request,self.context,signer)
+        return self.retention.checkpoint(request,self.context,parsed['kind'],floor=state['floor'],root=state['root'],high=state['high'],key=signer)
 
     def accept(self,request,peer,signer,fault=lambda point:None):
         if peer!=self.context['sender_cert']:raise Rejected('UNAUTHORIZED_GATEWAY')
         if public(signer)!=self.context['receiver_key']:raise Rejected('WRONG_RECIPIENT_SIGNER')
         # Unverified content selects a parser ONLY. Every branch subsequently
         # authenticates its exact closed schema and domain before state access.
-        _,payload,_,_=inspect_sign1(r.frame(request));routing=decode(payload)
+        _,payload,_,_=self.retention.signature_codec.inspect_sign1(self.retention.frame(request));routing=decode(payload)
         if type(routing) is not dict:raise Rejected('V2_RECIPIENT_REQUEST')
-        if routing.get('profile')==delivery.PROFILE:
-            return self._first_event(request,delivery.parse_attempt(request,self.context),signer,fault)
-        if routing.get('profile')==r.PROFILE and set(routing)==r.ATTEMPT_FIELDS:
-            return self._retire(request,r.parse_retire_attempt(request,self.context),signer,fault)
-        if routing.get('profile')==r.PROFILE and set(routing)==r.QUERY_FIELDS:
-            return self._query(request,r.parse_query(request,self.context),signer,fault)
+        if routing.get('profile')==self.delivery_codec.PROFILE:
+            return self._first_event(request,self.delivery_codec.parse_attempt(request,self.context),signer,fault)
+        if routing.get('profile')==self.retention.PROFILE and set(routing)==self.retention.ATTEMPT_FIELDS:
+            return self._retire(request,self.retention.parse_retire_attempt(request,self.context),signer,fault)
+        if routing.get('profile')==self.retention.PROFILE and set(routing)==self.retention.QUERY_FIELDS:
+            return self._query(request,self.retention.parse_query(request,self.context),signer,fault)
         raise Rejected('V2_RECIPIENT_REQUEST')
 
 
