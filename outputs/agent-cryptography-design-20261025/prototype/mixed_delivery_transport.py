@@ -14,7 +14,7 @@ from witnessed_mixed_ledger import TLSWitnessedMixedLedger
 from histogram_ledger import COUNT,HISTOGRAM,CODEC,canonical
 from mixed_delegated_ledger import COUNT_CODEC
 from dp_ledger import PROFILE as ACCOUNTANT
-from wire import encode,decode,sign1,verify_sign1
+from wire import encode,decode,sign_for_role,verify_for_role
 
 PROFILE='mixed-delivery-v1'
 ENVELOPE_TYPE='MixedDelivery'
@@ -53,7 +53,7 @@ def validate_shape(obj):
 
 
 def parse_envelope(raw,deployment,route):
-    kid,obj=verify_sign1(raw,route['sender_key'],ENVELOPE_TYPE)
+    kid,obj=verify_for_role(raw,route['sender_key'],ENVELOPE_TYPE,role='sender')
     if kid!=route['sender_kid'] or type(obj) is not dict or set(obj)!=FIELDS or obj['profile']!=PROFILE:
         raise Rejected('INVALID_DELIVERY_ENVELOPE')
     if any(obj[k]!=v for k,v in expected_bindings(deployment,route).items()):raise Rejected('DELIVERY_CONTEXT')
@@ -77,7 +77,7 @@ def parse_attempt(raw):
 
 def parse_ack(raw,request,envelope,deployment,route):
     req=parse_attempt(request);obj=parse_envelope(envelope,deployment,route)
-    kid,ack=verify_sign1(raw,route['receiver_key'],ACK_TYPE)
+    kid,ack=verify_for_role(raw,route['receiver_key'],ACK_TYPE,role='receiver')
     if kid!=route['receiver_kid'] or type(ack) is not dict or set(ack)!=ACK_FIELDS or ack['profile']!=PROFILE:
         raise Rejected('INVALID_DELIVERY_ACK')
     expected=dict(profile=PROFILE,deployment=deployment,tenant=obj['tenant'],delivery=obj['delivery'],seq=obj['seq'],

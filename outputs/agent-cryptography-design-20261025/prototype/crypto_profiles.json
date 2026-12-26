@@ -1,0 +1,51 @@
+{
+  "format": "agentsec-signature-registry-v1",
+  "profiles": [
+    {
+      "cose_alg": -19,
+      "enabled": true,
+      "profile_id": "agentsec-ed25519-v1",
+      "public_key_bytes": 32,
+      "signature_bytes": 64,
+      "suite": "Ed25519-SHA256-CBOR-v1",
+      "wire_version": 1
+    },
+    {
+      "cose_alg": -49,
+      "enabled": false,
+      "profile_id": "agentsec-mldsa65-v2",
+      "public_key_bytes": 1952,
+      "signature_bytes": 3309,
+      "suite": "ML-DSA-65-SHA256-CBOR-v2",
+      "wire_version": 2
+    }
+  ],
+  "v1_object_roles": {
+    "AgentPublicRequestV1": "principal",
+    "AgentPublicResponseV1": "gateway",
+    "CountActionProof": "instance",
+    "CountDelivery": "sender",
+    "CountDeliveryAck": "receiver",
+    "CountDeliveryTerminal": "sender",
+    "CountDeliveryTerminalAck": "receiver",
+    "Delegation": "instance",
+    "Grant": "root",
+    "MixedActionProof": "instance",
+    "MixedDelegation": "instance",
+    "MixedDelivery": "sender",
+    "MixedDeliveryAck": "receiver",
+    "MixedDeliveryTerminal": "sender",
+    "MixedDeliveryTerminalAck": "receiver",
+    "MixedGrant": "root",
+    "RetentionAttemptV2": "sender",
+    "RetentionCheckpointV2": "receiver",
+    "RetentionDeliveryAttemptV2": "sender",
+    "RetentionDeliveryEnvelopeV2": "sender",
+    "RetentionDeliveryReceiptV2": "receiver",
+    "RetentionDeliveryTerminalV2": "sender",
+    "RetentionFinalReceiptV2": "receiver",
+    "RetentionOfferV2": "sender",
+    "RetentionQueryV2": "sender",
+    "WitnessResponse": "witness"
+  }
+}

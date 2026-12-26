@@ -10,7 +10,7 @@ from delivery_terminal import (TerminalDeliveryLedger,TerminalRecipientInbox,Ter
     CONTROL_FIELDS as COUNT_CONTROL_FIELDS,RECEIPT_FIELDS,ENVELOPE_MATCH_FIELDS)
 from mixed_delivery_transport import (MixedDeliveryLedger,MixedRecipientInbox,MixedDeliverySender,
     SHAPE_FIELDS,validate_descriptor)
-from wire import encode,decode,sign1,verify_sign1
+from wire import encode,decode,sign_for_role,verify_for_role
 
 PROFILE='mixed-delivery-terminal-v1'
 CONTROL_TYPE='MixedDeliveryTerminal'
@@ -30,7 +30,7 @@ def parse_terminal_attempt(raw):
 
 
 def parse_control(raw,deployment,route):
-    kid,obj=verify_sign1(raw,route['sender_key'],CONTROL_TYPE)
+    kid,obj=verify_for_role(raw,route['sender_key'],CONTROL_TYPE,role='sender')
     if kid!=route['sender_kid'] or type(obj) is not dict or set(obj)!=CONTROL_FIELDS or obj['profile']!=PROFILE:
         raise Rejected('INVALID_TERMINAL_CONTROL')
     if any(obj[k]!=v for k,v in expected_bindings(deployment,route).items()):raise Rejected('TERMINAL_CONTEXT')
@@ -44,7 +44,7 @@ def parse_control(raw,deployment,route):
 
 def parse_receipt(raw,request,control,deployment,route):
     req=parse_terminal_attempt(request);obj=parse_control(control,deployment,route)
-    kid,ack=verify_sign1(raw,route['receiver_key'],RECEIPT_TYPE)
+    kid,ack=verify_for_role(raw,route['receiver_key'],RECEIPT_TYPE,role='receiver')
     if kid!=route['receiver_kid'] or type(ack) is not dict or set(ack)!=RECEIPT_FIELDS or ack['profile']!=PROFILE:
         raise Rejected('INVALID_TERMINAL_RECEIPT')
     expected=dict(profile=PROFILE,deployment=deployment,tenant=obj['tenant'],delivery=obj['delivery'],seq=obj['seq'],

@@ -7,13 +7,14 @@ The custom bounded parser is a reference implementation, not security-audited.
 import hashlib
 import re
 from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+from crypto_profiles import V1, object_role, require_role
 from ledger import Rejected
 
 MAX_SIZE=65536
 MAX_DEPTH=8
 MAX_ITEMS=128
-SUITE='Ed25519-SHA256-CBOR-v1'
+SUITE=V1.suite
 OBJECT='CountActionProof'
 
 
@@ -85,14 +86,25 @@ def decode(data):
 
 
 def aad(object_type=OBJECT):
-    return encode(['agent-action-system',1,object_type,SUITE])
+    return encode(['agent-action-system',V1.wire_version,object_type,SUITE])
 
 
 def sign1(payload,kid,private_key,object_type=OBJECT):
-    # Trusted test/client primitive; not a production unrestricted signing proxy.
-    protected=encode({1:-19,4:kid})
+    # Raw v1 fixture primitive: tests also sign deliberately invalid contexts
+    # and non-canonical payloads. Services use sign_for_role below.
+    if not isinstance(private_key,Ed25519PrivateKey): raise Rejected('INVALID_SIGNING_KEY')
+    protected=encode({1:V1.cose_alg,4:kid})
     signature=private_key.sign(encode(['Signature1',protected,aad(object_type),payload]))
     return b'\xd2'+encode([protected,{},payload,signature])
+
+
+def sign_for_role(payload,kid,private_key,object_type,*,role):
+    require_role(object_type,role)
+    if type(kid) is not bytes or not 1<=len(kid)<=32: raise Rejected('INVALID_KEY_ID')
+    decode(payload)
+    raw=sign1(payload,kid,private_key,object_type)
+    if len(raw)>MAX_SIZE: raise Rejected('SIZE_LIMIT')
+    return raw
 
 
 def inspect_sign1(wire,object_type=OBJECT):
@@ -104,21 +116,28 @@ def inspect_sign1(wire,object_type=OBJECT):
     if type(protected) is not bytes or type(unprotected) is not dict or unprotected:
         raise Rejected('INVALID_HEADERS')
     headers=decode(protected)
-    if type(headers) is not dict or set(headers)!={1,4} or headers[1]!=-19:
+    if type(headers) is not dict or set(headers)!={1,4} or headers[1]!=V1.cose_alg:
         raise Rejected('INVALID_ALGORITHM_OR_HEADERS')
     if type(headers[4]) is not bytes or not 1<=len(headers[4])<=32:
         raise Rejected('INVALID_KEY_ID')
-    if type(payload) is not bytes or type(signature) is not bytes or len(signature)!=64:
+    if type(payload) is not bytes or type(signature) is not bytes or len(signature)!=V1.signature_bytes:
         raise Rejected('INVALID_SIGN1_CONTENT')
     decode(payload)
     return headers[4],payload,signature,encode(['Signature1',protected,aad(object_type),payload])
 
 
 def verify_sign1(wire,public_key,object_type=OBJECT):
+    object_role(object_type)
     kid,payload,signature,message=inspect_sign1(wire,object_type)
+    if not V1.valid_key(kid,public_key): raise Rejected('INVALID_SIGNATURE')
     try: Ed25519PublicKey.from_public_bytes(public_key).verify(signature,message)
     except (InvalidSignature,ValueError): raise Rejected('INVALID_SIGNATURE') from None
     return kid,decode(payload)
+
+
+def verify_for_role(wire,public_key,object_type,*,role):
+    require_role(object_type,role)
+    return verify_sign1(wire,public_key,object_type)
 
 
 ACTION_FIELDS={'profile','tenant','operation','root','actor','kid','domain','snapshot','recipient',

@@ -8,7 +8,7 @@ import hashlib
 import secrets
 from delivery_transport import (DeliveryLedger,RecipientInbox,DeliverySender,Rejected,INBOX_SCHEMA,
     BINDINGS,ROUTE_KEYS,expected_bindings,valid_text,public,parse_envelope,PROFILE as DELIVERY_PROFILE)
-from wire import encode,decode,sign1,verify_sign1
+from wire import encode,decode,sign_for_role,verify_for_role
 
 PROFILE='count-delivery-terminal-v1'
 CONTROL_TYPE='CountDeliveryTerminal'
@@ -42,7 +42,7 @@ def parse_terminal_attempt(raw):
 
 
 def parse_control(raw,deployment,route):
-    kid,obj=verify_sign1(raw,route['sender_key'],CONTROL_TYPE)
+    kid,obj=verify_for_role(raw,route['sender_key'],CONTROL_TYPE,role='sender')
     if kid!=route['sender_kid'] or type(obj) is not dict or set(obj)!=CONTROL_FIELDS or obj['profile']!=PROFILE:
         raise Rejected('INVALID_TERMINAL_CONTROL')
     if any(obj[k]!=v for k,v in expected_bindings(deployment,route).items()):raise Rejected('TERMINAL_CONTEXT')
@@ -55,7 +55,7 @@ def parse_control(raw,deployment,route):
 
 def parse_receipt(raw,request,control,deployment,route):
     req=parse_terminal_attempt(request);obj=parse_control(control,deployment,route)
-    kid,ack=verify_sign1(raw,route['receiver_key'],RECEIPT_TYPE)
+    kid,ack=verify_for_role(raw,route['receiver_key'],RECEIPT_TYPE,role='receiver')
     if kid!=route['receiver_kid'] or type(ack) is not dict or set(ack)!=RECEIPT_FIELDS or ack['profile']!=PROFILE:
         raise Rejected('INVALID_TERMINAL_RECEIPT')
     expected=dict(profile=PROFILE,deployment=deployment,tenant=obj['tenant'],delivery=obj['delivery'],seq=obj['seq'],
@@ -143,7 +143,7 @@ class TerminalDeliveryLedger(DeliveryLedger):
                 digest=b'' if row['envelope'] is None else hashlib.sha256(self.vault.open('delivery-envelope',(tenant,delivery_id),row['envelope'])).digest()
                 obj=dict(profile=self.terminal_profile,**expected_bindings(self.namespace,route),delivery=delivery_id,operation=ticket['operation_id'],
                     seq=row['seq'],issued_at=ticket['issued_at'],expires_at=ticket['expires_at'],envelope_hash=digest,**self.terminal_fields(ticket))
-                raw=sign1(encode(obj),route['sender_kid'],signer,self.control_type)
+                raw=sign_for_role(encode(obj),route['sender_kid'],signer,self.control_type,role='sender')
                 sealed=self.vault.seal('terminal-control',(tenant,delivery_id),raw)
                 self.db.execute("INSERT INTO delivery_terminal(tenant,id,control,state) VALUES(?,?,?,'PREPARED')",(tenant,delivery_id,sealed))
             self.validate_control_binding(raw,row,route)
@@ -241,7 +241,7 @@ class TerminalRecipientInbox(RecipientInbox):
         ack=dict(profile=self.terminal_profile,deployment=self.deployment,tenant=obj['tenant'],delivery=obj['delivery'],seq=obj['seq'],
             terminal_hash=hashlib.sha256(raw).digest(),envelope_hash=obj['envelope_hash'],challenge=req['challenge'],
             request_hash=hashlib.sha256(request).digest(),receiver_cert=self.route['receiver_cert'],outcome=outcome,event_at=event_at)
-        return sign1(encode(ack),self.route['receiver_kid'],signer,self.receipt_type)
+        return sign_for_role(encode(ack),self.route['receiver_kid'],signer,self.receipt_type,role='receiver')
 
 
 ENVELOPE_MATCH_FIELDS=set(BINDINGS)|{'delivery','operation','seq','issued_at','expires_at'}

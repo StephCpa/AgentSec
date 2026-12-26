@@ -7,6 +7,7 @@ Agent 密码学系统研究：受约束的委托、可验证的行动、可计�
 ## 项目内容
 
 - [完整详细设计](docs/design.zh-CN.md)：从 ChatGPT Page 导出的设计正文（2026-10-25）。
+- [Crypto-R1：签名配置与单向封存](docs/crypto-agility.zh-CN.md)：26 个签名上下文、历史核对、新网关的见证恢复和帧长度实测；[密码依赖与迁移验收条件](docs/crypto-assumptions.zh-CN.md)。仅 v1 启用，旧库不自动转换。
 - [原型说明与运行方法](outputs/agent-cryptography-design-20261025/prototype/README.md)：事务状态机、共享隐私预算、签名委托、见证恢复、交付与公开网关。
 - [阶段验收矩阵](outputs/agent-cryptography-design-20261025/phase_acceptance_matrix.json)：已完成证据与尚未完成的目标。
 - [交付清单与源码摘要](outputs/agent-cryptography-design-20261025/delivery_manifest.json)：v37 / 提交 8a35b4b 的历史验证快照，其摘要不用于验证修复后的源码。

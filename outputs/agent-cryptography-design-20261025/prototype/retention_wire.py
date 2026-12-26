@@ -6,8 +6,9 @@ v1 delivery objects cannot be passed as v2 facts. No network service is exposed.
 """
 import hashlib
 from cryptography.hazmat.primitives import serialization
+from crypto_profiles import require_role
 from ledger import Rejected
-from wire import encode,decode,sign1,verify_sign1,identifier
+from wire import encode,decode,sign_for_role,verify_for_role,identifier
 
 PROFILE='mixed-retention-v2'
 MAX_FRAME=8192
@@ -75,14 +76,16 @@ def frame(raw):
 
 def signed(obj,context,key,role,domain):
     validate_context(context)
+    require_role(domain,role)
     actual=key.public_key().public_bytes(serialization.Encoding.Raw,serialization.PublicFormat.Raw)
     if actual!=context[role+'_key']:raise Rejected('RETENTION_SIGNING_KEY')
-    return frame(sign1(encode(obj),context[role+'_kid'],key,domain))
+    return frame(sign_for_role(encode(obj),context[role+'_kid'],key,domain,role=role))
 
 
 def verified(raw,context,role,domain):
     validate_context(context)
-    kid,obj=verify_sign1(frame(raw),context[role+'_key'],domain)
+    require_role(domain,role)
+    kid,obj=verify_for_role(frame(raw),context[role+'_key'],domain,role=role)
     if kid!=context[role+'_kid']:raise Rejected('RETENTION_KID')
     return obj
 

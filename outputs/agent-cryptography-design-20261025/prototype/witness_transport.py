@@ -19,7 +19,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes
 
 from witnessed_ledger import ReferenceWitness,WitnessedLedger,Rejected,MAX_IMAGE,image_hash
-from wire import encode,decode,sign1,verify_sign1
+from wire import encode,decode,sign_for_role,verify_for_role
 
 
 PROFILE='witness-rpc-v1'
@@ -199,7 +199,7 @@ class WitnessTLSService:
         reply=dict(profile=PROFILE,service=SERVICE,method=request['method'],namespace=request['namespace'],
                    challenge=request['challenge'],request_digest=hashlib.sha256(raw).digest(),requester=peer,
                    status=status,result=result,body_size=len(response_body),body_hash=hashlib.sha256(response_body).digest())
-        return sign1(encode(reply),self.kid,self.signing_key,REPLY_TYPE),response_body
+        return sign_for_role(encode(reply),self.kid,self.signing_key,REPLY_TYPE,role='witness'),response_body
 
 
 class TLSWitnessClient:
@@ -226,7 +226,7 @@ class TLSWitnessClient:
                      body_size=len(body),body_hash=hashlib.sha256(body).digest(),**extra)
         raw=encode(request);parse_request(raw,body)
         response,response_body=self.exchange(raw,body)
-        kid,reply=verify_sign1(response,self.public_key,REPLY_TYPE)
+        kid,reply=verify_for_role(response,self.public_key,REPLY_TYPE,role='witness')
         fields={'profile','service','method','namespace','challenge','request_digest','requester','status','result','body_size','body_hash'}
         if kid!=self.kid or type(reply) is not dict or set(reply)!=fields:raise Rejected('INVALID_WITNESS_REPLY')
         for key in ('profile','service','method','namespace','challenge'):
