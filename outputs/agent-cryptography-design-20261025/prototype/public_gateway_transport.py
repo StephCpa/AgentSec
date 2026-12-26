@@ -1,4 +1,4 @@
-"""Ephemeral loopback mTLS public gateway reference, PGW1 framing.
+"""Ephemeral loopback mTLS public gateway reference, PGW1 by default.
 
 Unknown/internal failures close the connection. That is an observable failure,
 not a privacy-preserving universal error claim or an execution outcome.
@@ -10,30 +10,40 @@ import struct
 import threading
 import time
 
-from public_gateway import MAX_FRAME,response
+from public_gateway import MAX_FRAME,PROFILE,response
 from delivery_transport import public
 from ledger import Rejected
 from witness_transport import tls_context,certificate_fingerprint,read_exact,remaining
 
 
-def recv_packet(channel,deadline):
+def recv_packet(channel,deadline,*,magic=b'PGW1',limit=MAX_FRAME):
     header=read_exact(channel,8,deadline)
-    if header[:4]!=b'PGW1':raise Rejected('GW_FRAME')
+    if header[:4]!=magic:raise Rejected('GW_FRAME')
     size=struct.unpack('>I',header[4:])[0]
-    if not 1<=size<=MAX_FRAME:raise Rejected('GW_FRAME')
+    if not 1<=size<=limit:raise Rejected('GW_FRAME')
     return read_exact(channel,size,deadline)
 
 
-def send_packet(channel,raw,deadline):
-    if type(raw) is not bytes or not 1<=len(raw)<=MAX_FRAME:raise Rejected('GW_FRAME')
-    channel.settimeout(remaining(deadline));channel.sendall(b'PGW1'+struct.pack('>I',len(raw))+raw)
+def send_packet(channel,raw,deadline,*,magic=b'PGW1',limit=MAX_FRAME):
+    if type(raw) is not bytes or not 1<=len(raw)<=limit:raise Rejected('GW_FRAME')
+    channel.settimeout(remaining(deadline));channel.sendall(magic+struct.pack('>I',len(raw))+raw)
 
 
 class PublicGatewayTLSService:
+    magic=b'PGW1'
+    gateway_profile=PROFILE
+    request_limit=response_limit=MAX_FRAME
+
+    def check_protocol(self,ledger):
+        if (ledger.gateway_profile,ledger.request_limit,ledger.response_limit)!=(
+                self.gateway_profile,self.request_limit,self.response_limit):
+            raise Rejected('GW_PROTOCOL')
+
     def __init__(self,*,ledger_factory,cafile,certfile,keyfile,signer,fault=lambda p:None):
         self.context=tls_context(cafile,certfile,keyfile,True);self.factory=ledger_factory;self.signer=signer;self.fault=fault
         ledger=ledger_factory()
         try:
+            self.check_protocol(ledger)
             config=ledger.gateway_config()
             if config['certificate']!=certificate_fingerprint(certfile) or config['public_key']!=public(signer):raise Rejected('GW_SERVER_IDENTITY')
         finally:ledger.close()
@@ -45,10 +55,13 @@ class PublicGatewayTLSService:
                     self.request.settimeout(remaining(deadline))
                     with outer.context.wrap_socket(self.request,server_side=True) as channel:
                         peer=hashlib.sha256(channel.getpeercert(binary_form=True)).digest()
-                        raw=recv_packet(channel,deadline);ledger=outer.factory()
-                        try:reply=ledger.handle_public(raw,peer,outer.signer,outer.fault)
+                        raw=recv_packet(channel,deadline,magic=outer.magic,limit=outer.request_limit);ledger=outer.factory()
+                        try:
+                            outer.check_protocol(ledger)
+                            reply=ledger.handle_public(raw,peer,outer.signer,outer.fault)
                         finally:ledger.close()
-                        outer.fault('before_public_reply_send');send_packet(channel,reply,deadline)
+                        outer.fault('before_public_reply_send')
+                        send_packet(channel,reply,deadline,magic=outer.magic,limit=outer.response_limit)
                 except (OSError,Rejected):return
         class Server(socketserver.ThreadingMixIn,socketserver.TCPServer):
             daemon_threads=True
@@ -63,6 +76,10 @@ class PublicGatewayTLSService:
 
 
 class PublicGatewayClient:
+    magic=b'PGW1'
+    request_limit=response_limit=MAX_FRAME
+    read_response=staticmethod(response)
+
     def __init__(self,*,port,cafile,certfile,keyfile,server_certificate,server_public_key,server_kid,deployment,timeout=5):
         if type(port) is not int or not 1<=port<=65535 or type(timeout) not in (float,int) or not 0<timeout<=30:raise ValueError('invalid endpoint')
         self.port=port;self.timeout=timeout;self.context=tls_context(cafile,certfile,keyfile)
@@ -75,6 +92,7 @@ class PublicGatewayClient:
             with self.context.wrap_socket(sock,server_hostname='localhost') as channel:
                 self.last_tls_version=channel.version()
                 if hashlib.sha256(channel.getpeercert(binary_form=True)).digest()!=self.pin:raise Rejected('GW_SERVER_IDENTITY')
-                send_packet(channel,raw,deadline);reply=recv_packet(channel,deadline)
-                response(reply,raw,self.public_key,self.kid,self.deployment)
+                send_packet(channel,raw,deadline,magic=self.magic,limit=self.request_limit)
+                reply=recv_packet(channel,deadline,magic=self.magic,limit=self.response_limit)
+                self.read_response(reply,raw,self.public_key,self.kid,self.deployment)
                 return reply

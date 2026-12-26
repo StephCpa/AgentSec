@@ -1,0 +1,26 @@
+{
+  "passed": true,
+  "scheme": "ML-DSA-65",
+  "contexts": 26,
+  "roles": 7,
+  "python_to_node": {
+    "accepted": 26,
+    "rejected": 650
+  },
+  "node_to_python": {
+    "accepted": 26,
+    "rejected": 650
+  },
+  "node": "v24.24.0",
+  "node_openssl": "3.5.10",
+  "python": "3.12.16",
+  "cryptography": "50.0.0",
+  "python_openssl": "OpenSSL 4.0.1 9 Jun 2026",
+  "source_sha256": {
+    "r2_interop.py": "9df02ea6a41b102203aa8d4a246912d2a71a3c14fecdaf8fbb437b3c97bbc3b9",
+    "pq_wire.py": "9c261caddc443365685cce4e6fc7bb8d229277b0954c7cd9b3004712d7660f71",
+    "wire.py": "0ef3aac0a30a19b547d6be08aa0340202da0b0dcf7c5254546c8a15f7937c96b",
+    "crypto_profiles.py": "f9156af2876820829e9db5e8f4267353f03190beb93f6f3eb60ed1b399160017"
+  },
+  "scope": "Independent fixture encoding; both libraries use OpenSSL. Fixed CBOR payload only; no authorization or transport claim."
+}
