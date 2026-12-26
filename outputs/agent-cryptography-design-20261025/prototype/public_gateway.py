@@ -10,7 +10,6 @@ from pathlib import Path
 import sqlite3
 
 from ordered_publication import OrderedPublicationSender
-from crypto_profiles import V1
 from ledger import Rejected
 from public_input import validate_public_payload,validate_public_response_body
 from wire import encode,decode,inspect_sign1,verify_for_role,sign_for_role,identifier
@@ -76,7 +75,11 @@ PUBLIC_DENIALS={
 def parse_request(raw):
     if type(raw) is not bytes or len(raw)>MAX_FRAME:raise Rejected('GW_FRAME')
     kid,payload,_,_=inspect_sign1(raw,REQUEST_TYPE);obj=decode(payload)
-    if type(obj) is not dict or set(obj)!=FIELDS or obj['profile']!=PROFILE:raise Rejected('GW_SCHEMA')
+    return validate_request(obj,kid,PROFILE)
+
+
+def validate_request(obj,kid,profile):
+    if type(obj) is not dict or set(obj)!=FIELDS or obj['profile']!=profile:raise Rejected('GW_SCHEMA')
     for name in ('tenant','domain','actor'):identifier(obj[name])
     if obj['kid']!=kid or type(obj['deployment']) is not bytes or len(obj['deployment'])!=16:raise Rejected('GW_BINDING')
     if type(obj['request_id']) is not bytes or len(obj['request_id'])!=16:raise Rejected('GW_REQUEST_ID')
@@ -91,8 +94,12 @@ def request(obj,key):return sign_for_role(encode(obj),obj['kid'],key,REQUEST_TYP
 
 def response(raw,request_wire,public_key,kid,deployment):
     actual,obj=verify_for_role(raw,public_key,RESPONSE_TYPE,role='gateway')
+    return validate_response(obj,actual,request_wire,kid,deployment,PROFILE)
+
+
+def validate_response(obj,actual,request_wire,kid,deployment,profile):
     if (actual!=kid or type(obj) is not dict or set(obj)!={'profile','deployment','request_hash','status','body','sequence'} or
-        obj['profile']!=PROFILE or obj['deployment']!=deployment or obj['request_hash']!=hashlib.sha256(request_wire).digest() or
+        obj['profile']!=profile or obj['deployment']!=deployment or obj['request_hash']!=hashlib.sha256(request_wire).digest() or
         type(obj['sequence']) is not int or not 0<=obj['sequence']<2**63 or type(obj['body']) is not dict or type(obj['status']) is not str or
         obj['status'] not in {'CHALLENGE','RECORDED','CONTROL_RECORDED','POLL','FINAL','REJECTED'}):raise Rejected('GW_RESPONSE')
     if obj['status']!='REJECTED' and obj['sequence']==0:raise Rejected('GW_RESPONSE')
@@ -102,6 +109,10 @@ def response(raw,request_wire,public_key,kid,deployment):
 
 class PublicGatewayLedger(OrderedPublicationSender):
     storage_profile='witnessed-public-gateway-v1'
+    gateway_profile=PROFILE
+    request_limit=response_limit=MAX_FRAME
+    read_request=staticmethod(parse_request)
+    read_response=staticmethod(response)
 
     def __init__(self,path,*args,**kwargs):
         self._gw_initial=not Path(path).exists() or not Path(path).stat().st_size
@@ -130,7 +141,7 @@ class PublicGatewayLedger(OrderedPublicationSender):
             with super().tx():yield
 
     def configure_gateway(self,kid,key,certificate):
-        if not V1.valid_key(kid,key) or type(certificate) is not bytes or len(certificate)!=32:raise Rejected('GW_CONFIG')
+        if not self.signature_codec.SIGNATURE_PROFILE.valid_key(kid,key) or type(certificate) is not bytes or len(certificate)!=32:raise Rejected('GW_CONFIG')
         with self.tx():
             if self.db.execute('SELECT 1 FROM gw_meta').fetchone():raise Rejected('GW_CONFIG_IMMUTABLE')
             self.db.execute('INSERT INTO gw_meta VALUES(1,?,?,?)',(kid,key,certificate))
@@ -175,11 +186,11 @@ class PublicGatewayLedger(OrderedPublicationSender):
         return super().work_step(tenant,domain_id,fault)
 
     def _authenticate(self,raw,peer):
-        obj=parse_request(raw)
+        obj=self.read_request(raw)
         if obj['deployment']!=self.vault.deployment_id:raise Rejected('GW_DEPLOYMENT')
         key=self.key(obj['tenant'],obj['kid'])
         if key['actor']!=obj['actor'] or not self.key_active(key):raise Rejected('GW_PRINCIPAL')
-        verify_for_role(raw,key['public_key'],REQUEST_TYPE,role='principal')
+        self.signature_codec.verify_for_role(raw,key['public_key'],REQUEST_TYPE,role='principal')
         principal=self.db.execute('SELECT * FROM gw_principals WHERE tenant=? AND kid=? AND domain_id=?',(obj['tenant'],obj['kid'],obj['domain'])).fetchone()
         if principal is None or principal['revoked'] or principal['certificate']!=peer:raise Rejected('GW_PRINCIPAL')
         return obj,decode(principal['rights'])
@@ -189,8 +200,10 @@ class PublicGatewayLedger(OrderedPublicationSender):
         validate_public_response_body(status,body)
         config=self.gateway_config()
         if public(signer)!=config['public_key']:raise Rejected('GW_SERVER_KEY')
-        out=sign_for_role(encode(dict(profile=PROFILE,deployment=self.vault.deployment_id,request_hash=hashlib.sha256(raw).digest(),status=status,body=body,sequence=seq)),config['kid'],signer,RESPONSE_TYPE,role='gateway')
-        if len(out)>MAX_FRAME:raise Rejected('GW_RESPONSE_SIZE')
+        payload=encode(dict(profile=self.gateway_profile,deployment=self.vault.deployment_id,
+                            request_hash=hashlib.sha256(raw).digest(),status=status,body=body,sequence=seq))
+        out=self.signature_codec.sign_for_role(payload,config['kid'],signer,RESPONSE_TYPE,role='gateway')
+        if len(out)>self.response_limit:raise Rejected('GW_RESPONSE_SIZE')
         return out
 
     def _own_job(self,obj,oid):
@@ -200,11 +213,15 @@ class PublicGatewayLedger(OrderedPublicationSender):
         if row is None or row['actor']!=obj['actor'] or row['domain_id']!=obj['domain']:raise Rejected('GW_SCOPE')
         return row
 
+    def _validated_payload(self,obj):
+        validate_public_payload(obj['method'],obj['payload'])
+        return obj['payload']
+
     def _dispatch(self,obj,rights):
         method=obj['method'];payload=obj['payload'];tenant=obj['tenant'];domain=obj['domain']
-        validate_public_payload(method,payload)
         required=payload.get('kind') if method=='CONTROL' else method.lower()
         if type(required) is not str or required not in rights:raise Rejected('GW_SCOPE')
+        payload=self._validated_payload(obj)
         if method=='CHALLENGE':
             if payload:raise Rejected('GW_PAYLOAD')
             body=self.issue_challenge(tenant,obj['kid']);return 'CHALLENGE',body,dict(challenge=body['challenge'])
@@ -265,7 +282,7 @@ class PublicGatewayLedger(OrderedPublicationSender):
 
     def handle_public(self,raw,peer,signer,fault=lambda point:None):
         if self._gw_join:raise Rejected('GW_REENTRANT')
-        if type(raw) is not bytes or len(raw)>MAX_FRAME or type(peer) is not bytes or len(peer)!=32:raise Rejected('GW_FRAME')
+        if type(raw) is not bytes or len(raw)>self.request_limit or type(peer) is not bytes or len(peer)!=32:raise Rejected('GW_FRAME')
         with self.tx():
             if public(signer)!=self.gateway_config()['public_key']:raise Rejected('GW_SERVER_KEY')
             # Auth failures receive one generic signed rejection, with no
@@ -301,12 +318,13 @@ class PublicGatewayLedger(OrderedPublicationSender):
             return
         config=self.gateway_config();counts={};submitted=set();challenges=set();proofs=set();paused={};controls=set()
         for row in rows:
-            obj=parse_request(row['request']);key=self.key(row['tenant'],row['kid']);verify_for_role(row['request'],key['public_key'],REQUEST_TYPE,role='principal')
+            obj=self.read_request(row['request']);key=self.key(row['tenant'],row['kid'])
+            self.signature_codec.verify_for_role(row['request'],key['public_key'],REQUEST_TYPE,role='principal')
             if (obj['deployment']!=self.vault.deployment_id or obj['tenant']!=row['tenant'] or obj['domain']!=row['domain_id'] or obj['kid']!=row['kid'] or obj['request_id']!=row['request_id'] or obj['actor']!=key['actor']):raise Rejected('GW_AUDIT_FAILED')
             principal=self.db.execute('SELECT * FROM gw_principals WHERE tenant=? AND kid=? AND domain_id=?',(row['tenant'],row['kid'],row['domain_id'])).fetchone()
             if principal is None or principal['certificate']!=row['peer']:raise Rejected('GW_AUDIT_FAILED')
             domain=(row['tenant'],row['domain_id']);counts[domain]=counts.get(domain,0)+1
-            reply=response(row['response'],row['request'],config['public_key'],config['kid'],self.vault.deployment_id)
+            reply=self.read_response(row['response'],row['request'],config['public_key'],config['kid'],self.vault.deployment_id)
             if row['seq']!=counts[domain] or reply['sequence']!=row['seq']:raise Rejected('GW_AUDIT_FAILED')
             body=reply['body'];effect=decode(row['effect']);status=reply['status'];method=obj['method']
             if status=='REJECTED':
@@ -321,12 +339,15 @@ class PublicGatewayLedger(OrderedPublicationSender):
                 if ch is None or ch['kid']!=row['kid'] or ch['expires_at']!=body['challenge_expiry'] or ch['audience']!=body['audience']:raise Rejected('GW_AUDIT_FAILED')
                 challenges.add((row['tenant'],body['challenge']))
             elif method=='SUBMIT':
-                action=self.parse_wire_action(obj['payload']['action']);job=self._own_job(obj,action['operation'])
+                checked=self._validated_payload(obj)
+                action=self.parse_wire_action(checked['action']);job=self._own_job(obj,action['operation'])
+                if any(action[k]!=obj[k] for k in ('tenant','kid','actor','domain')):raise Rejected('GW_AUDIT_FAILED')
                 stored=self.db.execute('SELECT action FROM signed_actions WHERE tenant=? AND operation_id=?',(row['tenant'],action['operation'])).fetchone()
-                if body!={'operation':action['operation'],'sequence':job['seq']} or effect!={'operation':action['operation']} or stored is None or stored[0]!=obj['payload']['action']:raise Rejected('GW_AUDIT_FAILED')
-                proof=self.parse_wire_proof(decode(inspect_sign1(obj['payload']['proof'])[1]))
+                if body!={'operation':action['operation'],'sequence':job['seq']} or effect!={'operation':action['operation']} or stored is None or stored[0]!=checked['action']:raise Rejected('GW_AUDIT_FAILED')
+                if checked['chain']!=self.stored_chain(row['tenant'],action['operation']):raise Rejected('GW_AUDIT_FAILED')
+                proof=self.parse_wire_proof(decode(self.signature_codec.inspect_sign1(checked['proof'])[1]))
                 used=self.db.execute('SELECT operation_id,proof_wire FROM used_proofs WHERE tenant=? AND proof_id=?',(row['tenant'],proof['proof_id'])).fetchone()
-                if used is None or tuple(used)!=(action['operation'],obj['payload']['proof']):raise Rejected('GW_AUDIT_FAILED')
+                if used is None or tuple(used)!=(action['operation'],checked['proof']):raise Rejected('GW_AUDIT_FAILED')
                 proofs.add((row['tenant'],proof['proof_id']))
                 submitted.add((row['tenant'],action['operation']))
             elif method=='CONTROL':

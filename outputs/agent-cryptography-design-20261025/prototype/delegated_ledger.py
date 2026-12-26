@@ -7,7 +7,7 @@ management and workload-key enrollment are still trusted service primitives.
 import hashlib
 from signed_ledger import SignedLedger, Rejected
 from dp_ledger import PROFILE, EPSILON_COST as E, DELTA_COST as D
-from wire import encode,decode,inspect_sign1,verify_for_role,parse_action,identifier
+from wire import encode,decode,inspect_sign1,parse_action,identifier
 
 FIELDS={'profile','kind','id','tenant','root','issuer','issuer_kid','subject','subject_kid',
         'parent_digest','depth','max_depth','not_before','expires_at','policy','epsilon_cap','delta_cap'}
@@ -40,7 +40,10 @@ CREATE TABLE IF NOT EXISTS operation_chains (
 
 def parse_credential(wire, *, profile='count-chain-v1', extra_policy_fields=()):
     _,payload,_,_=inspect_sign1(wire)
-    obj=decode(payload)
+    return validate_credential(decode(payload),profile=profile,extra_policy_fields=extra_policy_fields)
+
+
+def validate_credential(obj, *, profile, extra_policy_fields):
     if type(obj) is not dict or set(obj)!=FIELDS or obj['profile']!=profile or obj['kind'] not in ('grant','delegation'):
         raise Rejected('CREDENTIAL_SCHEMA')
     for name in ('id','tenant','root','issuer','subject'): identifier(obj[name])
@@ -157,7 +160,7 @@ class DelegatedLedger(SignedLedger):
             obj=self.parse_chain_credential(wire); p=obj['policy']; digest=hashlib.sha256(wire).digest()
             if obj['tenant']!=tenant or obj['root']!=root['id'] or credential_identity(obj) in ids: raise Rejected('CHAIN_NAMESPACE')
             identity=credential_identity(obj);ids.add(identity)
-            kid,_,_,_=inspect_sign1(wire)
+            kid,_,_,_=self.signature_codec.inspect_sign1(wire)
             if kid!=obj['issuer_kid']: raise Rejected('ISSUER_KEY_BINDING')
             issuer=self.key(tenant,kid); subject=self.key(tenant,obj['subject_kid'])
             if issuer['actor']!=obj['issuer'] or subject['actor']!=obj['subject'] or subject['role']!='instance':
@@ -174,7 +177,8 @@ class DelegatedLedger(SignedLedger):
                 if stored['digest']!=digest:raise Rejected('CREDENTIAL_STORAGE_BINDING')
                 if current and stored['revoked']: raise Rejected('CREDENTIAL_REVOKED')
             object_type=self.chain_object_type(index)
-            verify_for_role(wire,issuer['public_key'],object_type,role='root' if index==0 else 'instance')
+            self.signature_codec.verify_for_role(
+                wire,issuer['public_key'],object_type,role='root' if index==0 else 'instance')
             if index==0:
                 if (obj['kind']!='grant' or obj['id']!=root['id'] or obj['depth']!=0 or obj['parent_digest']!=b'' or
                     kid!=authority['kid'] or issuer['role']!='root' or obj['subject']!=root['actor']):

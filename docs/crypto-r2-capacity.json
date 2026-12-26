@@ -1,0 +1,354 @@
+{
+  "unit": "bytes",
+  "witness_limit": 16777216,
+  "cases": [
+    {
+      "credentials": 1,
+      "operation": "count",
+      "initial_image": 34902,
+      "credential_bytes": [
+        3890
+      ],
+      "inline": {
+        "challenge_request": 3520,
+        "challenge_response": 3568,
+        "action": 386,
+        "proof": 3522,
+        "submit": 11345,
+        "response": 3500,
+        "before_submit": 49566,
+        "after_submit": 97583,
+        "image_growth": 48017
+      },
+      "ref": {
+        "challenge_request": 3520,
+        "challenge_response": 3568,
+        "action": 386,
+        "proof": 3522,
+        "submit": 7491,
+        "response": 3500,
+        "before_submit": 112249,
+        "after_submit": 144174,
+        "image_growth": 31925
+      },
+      "warm_inline": {
+        "challenge_request": 3520,
+        "challenge_response": 3568,
+        "action": 386,
+        "proof": 3522,
+        "submit": 11345,
+        "response": 3500,
+        "before_submit": 112249,
+        "after_submit": 151882,
+        "image_growth": 39633
+      }
+    },
+    {
+      "credentials": 1,
+      "operation": "histogram",
+      "initial_image": 34902,
+      "credential_bytes": [
+        3890
+      ],
+      "inline": {
+        "challenge_request": 3520,
+        "challenge_response": 3568,
+        "action": 483,
+        "proof": 3522,
+        "submit": 11442,
+        "response": 3500,
+        "before_submit": 49566,
+        "after_submit": 98252,
+        "image_growth": 48686
+      },
+      "ref": {
+        "challenge_request": 3520,
+        "challenge_response": 3568,
+        "action": 483,
+        "proof": 3522,
+        "submit": 7588,
+        "response": 3500,
+        "before_submit": 112918,
+        "after_submit": 145512,
+        "image_growth": 32594
+      },
+      "warm_inline": {
+        "challenge_request": 3520,
+        "challenge_response": 3568,
+        "action": 483,
+        "proof": 3522,
+        "submit": 11442,
+        "response": 3500,
+        "before_submit": 112918,
+        "after_submit": 153220,
+        "image_growth": 40302
+      }
+    },
+    {
+      "credentials": 2,
+      "operation": "count",
+      "initial_image": 38933,
+      "credential_bytes": [
+        3890,
+        3916
+      ],
+      "inline": {
+        "challenge_request": 3511,
+        "challenge_response": 3568,
+        "action": 380,
+        "proof": 3519,
+        "submit": 15246,
+        "response": 3500,
+        "before_submit": 53567,
+        "after_submit": 118327,
+        "image_growth": 64760
+      },
+      "ref": {
+        "challenge_request": 3511,
+        "challenge_response": 3568,
+        "action": 380,
+        "proof": 3519,
+        "submit": 7507,
+        "response": 3500,
+        "before_submit": 132963,
+        "after_submit": 165498,
+        "image_growth": 32535
+      },
+      "warm_inline": {
+        "challenge_request": 3511,
+        "challenge_response": 3568,
+        "action": 380,
+        "proof": 3519,
+        "submit": 15246,
+        "response": 3500,
+        "before_submit": 132963,
+        "after_submit": 180976,
+        "image_growth": 48013
+      }
+    },
+    {
+      "credentials": 2,
+      "operation": "histogram",
+      "initial_image": 38933,
+      "credential_bytes": [
+        3890,
+        3916
+      ],
+      "inline": {
+        "challenge_request": 3511,
+        "challenge_response": 3568,
+        "action": 477,
+        "proof": 3519,
+        "submit": 15343,
+        "response": 3500,
+        "before_submit": 53567,
+        "after_submit": 118996,
+        "image_growth": 65429
+      },
+      "ref": {
+        "challenge_request": 3511,
+        "challenge_response": 3568,
+        "action": 477,
+        "proof": 3519,
+        "submit": 7604,
+        "response": 3500,
+        "before_submit": 133632,
+        "after_submit": 166836,
+        "image_growth": 33204
+      },
+      "warm_inline": {
+        "challenge_request": 3511,
+        "challenge_response": 3568,
+        "action": 477,
+        "proof": 3519,
+        "submit": 15343,
+        "response": 3500,
+        "before_submit": 133632,
+        "after_submit": 182314,
+        "image_growth": 48682
+      }
+    },
+    {
+      "credentials": 3,
+      "operation": "count",
+      "initial_image": 42976,
+      "credential_bytes": [
+        3890,
+        3920,
+        3913
+      ],
+      "inline": {
+        "challenge_request": 3511,
+        "challenge_response": 3568,
+        "action": 380,
+        "proof": 3519,
+        "submit": 19166,
+        "response": 3500,
+        "before_submit": 57610,
+        "after_submit": 139184,
+        "image_growth": 81574
+      },
+      "ref": {
+        "challenge_request": 3511,
+        "challenge_response": 3568,
+        "action": 380,
+        "proof": 3519,
+        "submit": 7541,
+        "response": 3500,
+        "before_submit": 153820,
+        "after_submit": 187034,
+        "image_growth": 33214
+      },
+      "warm_inline": {
+        "challenge_request": 3511,
+        "challenge_response": 3568,
+        "action": 380,
+        "proof": 3519,
+        "submit": 19166,
+        "response": 3500,
+        "before_submit": 153820,
+        "after_submit": 210284,
+        "image_growth": 56464
+      }
+    },
+    {
+      "credentials": 3,
+      "operation": "histogram",
+      "initial_image": 42976,
+      "credential_bytes": [
+        3890,
+        3920,
+        3913
+      ],
+      "inline": {
+        "challenge_request": 3511,
+        "challenge_response": 3568,
+        "action": 477,
+        "proof": 3519,
+        "submit": 19263,
+        "response": 3500,
+        "before_submit": 57610,
+        "after_submit": 139853,
+        "image_growth": 82243
+      },
+      "ref": {
+        "challenge_request": 3511,
+        "challenge_response": 3568,
+        "action": 477,
+        "proof": 3519,
+        "submit": 7638,
+        "response": 3500,
+        "before_submit": 154489,
+        "after_submit": 188372,
+        "image_growth": 33883
+      },
+      "warm_inline": {
+        "challenge_request": 3511,
+        "challenge_response": 3568,
+        "action": 477,
+        "proof": 3519,
+        "submit": 19263,
+        "response": 3500,
+        "before_submit": 154489,
+        "after_submit": 211622,
+        "image_growth": 57133
+      }
+    },
+    {
+      "credentials": 8,
+      "operation": "count",
+      "initial_image": 63191,
+      "credential_bytes": [
+        3890,
+        3920,
+        3917,
+        3917,
+        3917,
+        3917,
+        3917,
+        3913
+      ],
+      "inline": {
+        "challenge_request": 3511,
+        "challenge_response": 3568,
+        "action": 380,
+        "proof": 3519,
+        "submit": 38766,
+        "response": 3500,
+        "before_submit": 77825,
+        "after_submit": 243469,
+        "image_growth": 165644
+      },
+      "ref": {
+        "challenge_request": 3511,
+        "challenge_response": 3568,
+        "action": 380,
+        "proof": 3519,
+        "submit": 7711,
+        "response": 3500,
+        "before_submit": 258105,
+        "after_submit": 294714,
+        "image_growth": 36609
+      },
+      "warm_inline": {
+        "challenge_request": 3511,
+        "challenge_response": 3568,
+        "action": 380,
+        "proof": 3519,
+        "submit": 38766,
+        "response": 3500,
+        "before_submit": 258105,
+        "after_submit": 356824,
+        "image_growth": 98719
+      }
+    },
+    {
+      "credentials": 8,
+      "operation": "histogram",
+      "initial_image": 63191,
+      "credential_bytes": [
+        3890,
+        3920,
+        3917,
+        3917,
+        3917,
+        3917,
+        3917,
+        3913
+      ],
+      "inline": {
+        "challenge_request": 3511,
+        "challenge_response": 3568,
+        "action": 477,
+        "proof": 3519,
+        "submit": 38863,
+        "response": 3500,
+        "before_submit": 77825,
+        "after_submit": 244138,
+        "image_growth": 166313
+      },
+      "ref": {
+        "challenge_request": 3511,
+        "challenge_response": 3568,
+        "action": 477,
+        "proof": 3519,
+        "submit": 7808,
+        "response": 3500,
+        "before_submit": 258774,
+        "after_submit": 296052,
+        "image_growth": 37278
+      },
+      "warm_inline": {
+        "challenge_request": 3511,
+        "challenge_response": 3568,
+        "action": 477,
+        "proof": 3519,
+        "submit": 38863,
+        "response": 3500,
+        "before_submit": 258774,
+        "after_submit": 358162,
+        "image_growth": 99388
+      }
+    }
+  ]
+}

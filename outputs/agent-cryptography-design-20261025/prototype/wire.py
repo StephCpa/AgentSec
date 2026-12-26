@@ -14,6 +14,7 @@ from ledger import Rejected
 MAX_SIZE=65536
 MAX_DEPTH=8
 MAX_ITEMS=128
+SIGNATURE_PROFILE=V1
 SUITE=V1.suite
 OBJECT='CountActionProof'
 

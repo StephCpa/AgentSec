@@ -10,7 +10,7 @@ from pathlib import Path
 
 from crypto_profiles import require_profile
 from ledger import Rejected
-from public_gateway import MAX_FRAME, PublicGatewayLedger
+from public_gateway import PublicGatewayLedger
 from witness_transport import TLSWitnessedLedger
 
 SCHEMA = """CREATE TABLE crypto_policy (
@@ -36,9 +36,12 @@ class HistoricalEvidence:
 
 class ProfiledGatewayLedger(PublicGatewayLedger):
     storage_profile = 'witnessed-public-gateway-crypto-r1'
+    select_profile = staticmethod(require_profile)
 
     def __init__(self, path, *args, crypto_profile, **kwargs):
-        self._profile = require_profile(crypto_profile)
+        self._profile = self.select_profile(crypto_profile)
+        if self._profile is not self.signature_codec.SIGNATURE_PROFILE:
+            raise Rejected('CRYPTO_POLICY_BINDING')
         self._crypto_initial = not Path(path).exists() or not Path(path).stat().st_size
         super().__init__(path, *args, **kwargs)
 
@@ -113,8 +116,8 @@ class ProfiledGatewayLedger(PublicGatewayLedger):
         """Match exact journal bytes in an audited snapshot. Return no payload."""
         if self.db.in_transaction:
             raise Rejected('CRYPTO_OUTER_TRANSACTION_REQUIRED')
-        if any(type(raw) is not bytes or not 0 < len(raw) <= MAX_FRAME
-               for raw in (request_wire, response_wire)):
+        if (type(request_wire) is not bytes or not 0 < len(request_wire) <= self.request_limit or
+                type(response_wire) is not bytes or not 0 < len(response_wire) <= self.response_limit):
             raise Rejected('CRYPTO_EVIDENCE_FRAME')
         self.db.execute('BEGIN')
         try:

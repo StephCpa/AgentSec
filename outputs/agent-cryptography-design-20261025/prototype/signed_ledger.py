@@ -9,8 +9,8 @@ import json
 import secrets
 from scheduled_ledger import ScheduledLedger, Rejected
 from dp_ledger import MECHANISM, PROFILE, EPSILON_COST, DELTA_COST
-from crypto_profiles import V1
-from wire import parse_action, parse_proof, inspect_sign1, verify_for_role, identifier
+import wire
+from wire import parse_action, parse_proof, identifier
 
 SCHEMA='''
 CREATE TABLE IF NOT EXISTS signing_keys (
@@ -41,6 +41,8 @@ AUDIENCE='count-gateway-v1'
 
 
 class SignedLedger(ScheduledLedger):
+    # Fixed by the ledger class, never selected by headers or request input.
+    signature_codec=wire
     accepted_profile='count-direct-v1'
     audience=AUDIENCE
     proof_object_type='CountActionProof'
@@ -54,7 +56,7 @@ class SignedLedger(ScheduledLedger):
     def install_key(self,tenant,kid,actor,role,public_key,not_before=0,expires_at=2**62):
         # Trusted bootstrap; immutable key records, no implicit cross-role reuse.
         identifier(tenant); identifier(actor)
-        if not V1.valid_key(kid,public_key):
+        if not self.signature_codec.SIGNATURE_PROFILE.valid_key(kid,public_key):
             raise Rejected('INVALID_KEY')
         if role not in ('instance','root','permit','receipt'): raise Rejected('INVALID_KEY_ROLE')
         if type(not_before) is not int or type(expires_at) is not int or not 0<=not_before<expires_at<=2**62:
@@ -95,7 +97,7 @@ class SignedLedger(ScheduledLedger):
         action=self.parse_wire_action(raw_action)
         # Bounded syntactic validation before SQLite lock; signature and authority
         # validation execute again INSIDE the reservation transaction.
-        inspect_sign1(proof_wire)
+        self.signature_codec.inspect_sign1(proof_wire)
         if getattr(self,'_signed_request',None) is not None: raise Rejected('REENTRANT_REGISTRATION')
         self._signed_request=(raw_action,proof_wire,fault)
         try:
@@ -119,7 +121,7 @@ class SignedLedger(ScheduledLedger):
         if ctx is None: raise Rejected('SIGNATURE_REQUIRED')
         raw,proof_wire,fault=ctx; action=self.parse_wire_action(raw)
         if action['profile']!=self.accepted_profile: raise Rejected('UNSUPPORTED_ACTION_PROFILE')
-        kid,_,_,_=inspect_sign1(proof_wire)
+        kid,_,_,_=self.signature_codec.inspect_sign1(proof_wire)
         if kid!=action['kid']: raise Rejected('KEY_BINDING')
         key=self.key(action['tenant'],kid)
         if key['role']!='instance' or key['actor']!=action['actor']:
@@ -130,7 +132,8 @@ class SignedLedger(ScheduledLedger):
         if action['mechanism'] not in self.supported_mechanisms or action['accountant']!=PROFILE: raise Rejected('PROFILE_MISMATCH')
         if (action['epsilon_max'],action['delta_max'])!=(EPSILON_COST,DELTA_COST): raise Rejected('COST_LIMIT_MISMATCH')
         self.validate_wire_parameters(action)
-        _,proof=verify_for_role(proof_wire,key['public_key'],self.proof_object_type,role=key['role']); proof=self.parse_wire_proof(proof)
+        _,proof=self.signature_codec.verify_for_role(proof_wire,key['public_key'],self.proof_object_type,role=key['role'])
+        proof=self.parse_wire_proof(proof)
         if proof['profile']!=action['profile']: raise Rejected('PROOF_PROFILE_BINDING')
         digest=hashlib.sha256(raw).digest()
         if proof['action_digest']!=digest: raise Rejected('PROOF_ACTION_BINDING')
@@ -189,7 +192,8 @@ class SignedLedger(ScheduledLedger):
             for record in proofs:
                 try:
                     key=self.key(op['tenant'],row['kid'])
-                    kid,proof=verify_for_role(record['proof_wire'],key['public_key'],self.proof_object_type,role=key['role'])
+                    kid,proof=self.signature_codec.verify_for_role(
+                        record['proof_wire'],key['public_key'],self.proof_object_type,role=key['role'])
                     proof=self.parse_wire_proof(proof)
                     if (kid!=row['kid'] or proof['action_digest']!=row['digest'] or
                         proof['proof_id']!=record['proof_id'] or proof['challenge']!=record['nonce']):

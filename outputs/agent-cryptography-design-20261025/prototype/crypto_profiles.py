@@ -21,7 +21,7 @@ class CryptoProfile:
 
 
 V1 = CryptoProfile('agentsec-ed25519-v1', 1, 'Ed25519-SHA256-CBOR-v1', -19, 32, 64, True)
-# Local reservation only. Neither a negotiated suite nor a v2 wire specification.
+# Disabled for the default selector. Only the isolated PGW2 lab pins this entry.
 PQ_CANDIDATE = CryptoProfile('agentsec-mldsa65-v2', 2, 'ML-DSA-65-SHA256-CBOR-v2',
                              -49, 1952, 3309, False)
 PROFILES = MappingProxyType({p.profile_id: p for p in (V1, PQ_CANDIDATE)})

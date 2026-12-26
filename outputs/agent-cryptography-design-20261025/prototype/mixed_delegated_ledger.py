@@ -5,10 +5,10 @@ vector vault, authoritative witness or authenticated vector transport yet.
 New wire/storage profiles have explicit signature-domain separation.
 """
 import json
-from delegated_ledger import DelegatedLedger,parse_credential
+from delegated_ledger import DelegatedLedger,validate_credential
 from histogram_ledger import HistogramLedger,COUNT,HISTOGRAM,CODEC
 from signed_ledger import SignedLedger
-from wire import decode,encode,parse_action,parse_proof,identifier
+from wire import decode,encode,parse_action,parse_proof,identifier,inspect_sign1
 from ledger import Rejected
 
 PROFILE='mixed-delegated-v1'
@@ -46,7 +46,11 @@ def parse_mixed_proof(obj):
 
 
 def parse_mixed_credential(wire):
-    obj=parse_credential(wire,profile=CHAIN_PROFILE,extra_policy_fields=('catalogs',))
+    return validate_mixed_credential(decode(inspect_sign1(wire)[1]))
+
+
+def validate_mixed_credential(obj):
+    validate_credential(obj,profile=CHAIN_PROFILE,extra_policy_fields=('catalogs',))
     catalogs=obj['policy']['catalogs']
     if type(catalogs) is not dict or len(catalogs)>32:raise Rejected('POLICY_CATALOGS')
     for name,digest in catalogs.items():
