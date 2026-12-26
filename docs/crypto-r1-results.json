@@ -1,0 +1,132 @@
+{
+  "baseline": "f051ae2d747c595515552d28b57ab150076129c1",
+  "source_sha256": {
+    "outputs/agent-cryptography-design-20261025/prototype/crypto_profiles.json": "32cce41aaaa4de3faa1208a17832d8756ea3187d8df66c7638c6098e7ce16abc",
+    "outputs/agent-cryptography-design-20261025/prototype/crypto_profiles.py": "d9b0b274fed851c87cd682ed15edb2f8c7031d3f95c0659ebffc326e381668ba",
+    "outputs/agent-cryptography-design-20261025/prototype/delegated_ledger.py": "5613ad283980875104fb25b4b718d36d4405c2128562a3924390c213c1132471",
+    "outputs/agent-cryptography-design-20261025/prototype/delivery_terminal.py": "cbfc869ac005621d5f0012f67a025b124f6c6da6beff5306de1f5e8795807225",
+    "outputs/agent-cryptography-design-20261025/prototype/delivery_transport.py": "3f1c28d496a34aca87a3ec40fb45166152b20a5d35acc7b4c84878197df630f6",
+    "outputs/agent-cryptography-design-20261025/prototype/mixed_delivery_terminal.py": "19dfd6aa09526be53e27faaf1922772ca6bd8553d0012ea992417b1eb9ebd906",
+    "outputs/agent-cryptography-design-20261025/prototype/mixed_delivery_transport.py": "fb48ef6eaf8365adda5623db4f06ac6f2ac25eff165816ecc7d01028fe941e7d",
+    "outputs/agent-cryptography-design-20261025/prototype/profiled_gateway.py": "8448c6c973931c2fec73a7221e368da2128d33b860439870c59a298ca2baf7ba",
+    "outputs/agent-cryptography-design-20261025/prototype/public_gateway.py": "dcbb1a594b49d8016220fb0c8ecc9a9fd55504035ca8dc868c228c42388d6993",
+    "outputs/agent-cryptography-design-20261025/prototype/retention_wire.py": "0929ee2b72a70e20bde9482f8477ab6d36ca3cb0092c265579fbb9ae33b60d3e",
+    "outputs/agent-cryptography-design-20261025/prototype/signed_ledger.py": "14d5f57aec343fc655f57f685b7ea0744cfb38dab7174aa4a9138f6cdd2d8d6c",
+    "outputs/agent-cryptography-design-20261025/prototype/wire.py": "f2d4e46966a6a59ad83f66cd33dbf145acb850f538a696e442def411c2c08a28",
+    "outputs/agent-cryptography-design-20261025/prototype/witness_transport.py": "50426f38208bb677a17a125b876ca93514926c4fc2cda6699a4d495560f4c367",
+    "tests/test_crypto_capacity.py": "5a83ea9e72bf311695148ca251ef5df4f1f5f5ef760d399a820a299e6f89d51a",
+    "tests/test_crypto_profiles.py": "58aca59805ebbec1133b8abf6d7a85645ceca8334bb2efdd2af1d273dd4a199a"
+  },
+  "environment": {
+    "python": "3.12.16 (main, Dec  8 2026, 22:30:23) [Clang 23.1.3 ]",
+    "cryptography": "50.0.0",
+    "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+    "sqlite": "3.55.0",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41"
+  },
+  "cryptography_backend": "OpenSSL 4.0.1 9 Jun 2026",
+  "local_runs": [
+    {
+      "command": "python scripts/verify.py --output r1-compat --models",
+      "finished_utc": "2026-12-26T17:15:47.900741+00:00",
+      "passed": true,
+      "checks": [
+        "test_atomic_publication",
+        "test_contribution_delivery",
+        "test_contribution_ingestion",
+        "test_delegated_ledger",
+        "test_delivery_terminal",
+        "test_delivery_transport",
+        "test_dp_ledger",
+        "test_encrypted_ledger",
+        "test_encrypted_mixed_ledger",
+        "test_histogram_ledger",
+        "test_ledger",
+        "test_mixed_delegated_ledger",
+        "test_mixed_delivery_terminal",
+        "test_mixed_delivery_transport",
+        "test_ordered_publication",
+        "test_p2_scenario",
+        "test_public_gateway",
+        "test_public_observation",
+        "test_retention_archive",
+        "test_retention_delivery",
+        "test_retention_recipient",
+        "test_retention_sender",
+        "test_retention_wire",
+        "test_scheduled_ledger",
+        "test_signed_ledger",
+        "test_witness_transport",
+        "test_witnessed_ledger",
+        "test_witnessed_mixed_ledger",
+        "test_witnessed_recipient",
+        "test_public_transcript",
+        "review_regressions",
+        "model_check",
+        "model_v2",
+        "observation_model",
+        "fixed_work_model",
+        "histogram_model",
+        "retention_model",
+        "public_transcript_model"
+      ],
+      "review_tests": 15
+    },
+    {
+      "command": "python scripts/verify.py --output r1-final --only test_signed_ledger.py test_public_gateway.py",
+      "finished_utc": "2026-12-26T17:15:49.419077+00:00",
+      "passed": true,
+      "checks": [
+        "test_public_gateway",
+        "test_signed_ledger",
+        "review_regressions"
+      ],
+      "review_tests": 31
+    }
+  ],
+  "notes": [
+    "Synthetic research fixtures. The shared source files have identical hashes in both runs.",
+    "The first run predates the opt-in gateway and its two test modules. The second includes them.",
+    "Supplementary checks on the unmerged research stack are not full-stack verification."
+  ],
+  "submit_bytes": [
+    {
+      "credentials": 2,
+      "signatures": 4,
+      "v1_bytes": 2258,
+      "v1_frame_limit": 8192,
+      "candidate_signatures_only": 13236
+    },
+    {
+      "credentials": 3,
+      "signatures": 5,
+      "v1_bytes": 2931,
+      "v1_frame_limit": 8192,
+      "candidate_signatures_only": 16545
+    },
+    {
+      "credentials": 8,
+      "signatures": 10,
+      "v1_bytes": 6296,
+      "v1_frame_limit": 8192,
+      "candidate_signatures_only": 33090
+    }
+  ],
+  "research_stack": {
+    "base": "e5866454dfc301e2f086e72417a0aa1fc4cbae9c",
+    "checks": {
+      "tests/test_node_interop.py": 5,
+      "tests/test_public_failure_boundaries.py": 8,
+      "tests/test_unified_lifecycle.py": 8
+    },
+    "cross_language": {
+      "node": "v24.24.0",
+      "cases": 702,
+      "sign": 26,
+      "verify_same_context": 26,
+      "verify_different_context": 650,
+      "mismatches": 0,
+      "scope": "Same synthetic CBOR payload in each V1 context; not full semantic or lifecycle parity."
+    }
+  }
+}

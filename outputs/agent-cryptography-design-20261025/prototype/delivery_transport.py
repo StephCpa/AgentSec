@@ -16,7 +16,7 @@ from pathlib import Path
 from cryptography.hazmat.primitives import serialization
 from encrypted_ledger import StateVault
 from witness_transport import TLSWitnessedLedger,tls_context,certificate_fingerprint,read_exact,remaining
-from wire import encode,decode,sign1,verify_sign1
+from wire import encode,decode,sign_for_role,verify_for_role
 from ledger import Rejected
 
 PROFILE='count-delivery-v1'
@@ -73,7 +73,7 @@ def expected_bindings(deployment,route):
 
 
 def parse_envelope(raw,deployment,route):
-    kid,obj=verify_sign1(raw,route['sender_key'],ENVELOPE_TYPE)
+    kid,obj=verify_for_role(raw,route['sender_key'],ENVELOPE_TYPE,role='sender')
     if kid!=route['sender_kid'] or type(obj) is not dict or set(obj)!=ENVELOPE_FIELDS or obj['profile']!=PROFILE:
         raise Rejected('INVALID_DELIVERY_ENVELOPE')
     if any(obj[k]!=v for k,v in expected_bindings(deployment,route).items()):raise Rejected('DELIVERY_CONTEXT')
@@ -97,7 +97,7 @@ def parse_attempt(raw):
 
 def parse_ack(raw,request,envelope,deployment,route):
     req=parse_attempt(request);obj=parse_envelope(envelope,deployment,route)
-    kid,ack=verify_sign1(raw,route['receiver_key'],ACK_TYPE)
+    kid,ack=verify_for_role(raw,route['receiver_key'],ACK_TYPE,role='receiver')
     if kid!=route['receiver_kid'] or type(ack) is not dict or set(ack)!=ACK_FIELDS or ack['profile']!=PROFILE:
         raise Rejected('INVALID_DELIVERY_ACK')
     expected=dict(profile=PROFILE,deployment=deployment,tenant=obj['tenant'],delivery=obj['delivery'],seq=obj['seq'],
@@ -197,7 +197,7 @@ class DeliveryLedger(TLSWitnessedLedger):
             if row['envelope'] is None:
                 obj=dict(profile=self.delivery_profile,**expected_bindings(self.namespace,route),delivery=delivery_id,operation=op['id'],seq=row['seq'],
                     issued_at=ticket['issued_at'],expires_at=ticket['expires_at'],**self.payload_fields(op))
-                raw=sign1(encode(obj),route['sender_kid'],signer,self.envelope_type)
+                raw=sign_for_role(encode(obj),route['sender_kid'],signer,self.envelope_type,role='sender')
                 sealed=self.vault.seal('delivery-envelope',(tenant,delivery_id),raw)
                 self.db.execute("UPDATE delivery_outbox SET envelope=?,state='READY' WHERE tenant=? AND id=?",(sealed,tenant,delivery_id))
             else:raw=self.vault.open('delivery-envelope',(tenant,delivery_id),row['envelope'])
@@ -327,7 +327,7 @@ class RecipientInbox:
         ack=dict(profile=self.delivery_profile,deployment=self.deployment,tenant=obj['tenant'],delivery=obj['delivery'],seq=obj['seq'],
             envelope_hash=hashlib.sha256(raw).digest(),challenge=req['challenge'],request_hash=hashlib.sha256(request).digest(),
             receiver_cert=self.route['receiver_cert'],accepted_at=accepted)
-        return sign1(encode(ack),self.route['receiver_kid'],signer,self.ack_type)
+        return sign_for_role(encode(ack),self.route['receiver_kid'],signer,self.ack_type,role='receiver')
 
 
 def recv_packet(sock,deadline):

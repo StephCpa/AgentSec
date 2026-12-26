@@ -10,9 +10,10 @@ from pathlib import Path
 import sqlite3
 
 from ordered_publication import OrderedPublicationSender
+from crypto_profiles import V1
 from ledger import Rejected
 from public_input import validate_public_payload,validate_public_response_body
-from wire import encode,decode,inspect_sign1,verify_sign1,sign1,identifier
+from wire import encode,decode,inspect_sign1,verify_for_role,sign_for_role,identifier
 from delivery_transport import public
 from witness_transport import TLSWitnessedLedger
 
@@ -85,11 +86,11 @@ def parse_request(raw):
     return obj
 
 
-def request(obj,key):return sign1(encode(obj),obj['kid'],key,REQUEST_TYPE)
+def request(obj,key):return sign_for_role(encode(obj),obj['kid'],key,REQUEST_TYPE,role='principal')
 
 
 def response(raw,request_wire,public_key,kid,deployment):
-    actual,obj=verify_sign1(raw,public_key,RESPONSE_TYPE)
+    actual,obj=verify_for_role(raw,public_key,RESPONSE_TYPE,role='gateway')
     if (actual!=kid or type(obj) is not dict or set(obj)!={'profile','deployment','request_hash','status','body','sequence'} or
         obj['profile']!=PROFILE or obj['deployment']!=deployment or obj['request_hash']!=hashlib.sha256(request_wire).digest() or
         type(obj['sequence']) is not int or not 0<=obj['sequence']<2**63 or type(obj['body']) is not dict or type(obj['status']) is not str or
@@ -129,7 +130,7 @@ class PublicGatewayLedger(OrderedPublicationSender):
             with super().tx():yield
 
     def configure_gateway(self,kid,key,certificate):
-        if type(kid) is not bytes or not 1<=len(kid)<=32 or type(key) is not bytes or len(key)!=32 or type(certificate) is not bytes or len(certificate)!=32:raise Rejected('GW_CONFIG')
+        if not V1.valid_key(kid,key) or type(certificate) is not bytes or len(certificate)!=32:raise Rejected('GW_CONFIG')
         with self.tx():
             if self.db.execute('SELECT 1 FROM gw_meta').fetchone():raise Rejected('GW_CONFIG_IMMUTABLE')
             self.db.execute('INSERT INTO gw_meta VALUES(1,?,?,?)',(kid,key,certificate))
@@ -178,7 +179,7 @@ class PublicGatewayLedger(OrderedPublicationSender):
         if obj['deployment']!=self.vault.deployment_id:raise Rejected('GW_DEPLOYMENT')
         key=self.key(obj['tenant'],obj['kid'])
         if key['actor']!=obj['actor'] or not self.key_active(key):raise Rejected('GW_PRINCIPAL')
-        verify_sign1(raw,key['public_key'],REQUEST_TYPE)
+        verify_for_role(raw,key['public_key'],REQUEST_TYPE,role='principal')
         principal=self.db.execute('SELECT * FROM gw_principals WHERE tenant=? AND kid=? AND domain_id=?',(obj['tenant'],obj['kid'],obj['domain'])).fetchone()
         if principal is None or principal['revoked'] or principal['certificate']!=peer:raise Rejected('GW_PRINCIPAL')
         return obj,decode(principal['rights'])
@@ -188,7 +189,7 @@ class PublicGatewayLedger(OrderedPublicationSender):
         validate_public_response_body(status,body)
         config=self.gateway_config()
         if public(signer)!=config['public_key']:raise Rejected('GW_SERVER_KEY')
-        out=sign1(encode(dict(profile=PROFILE,deployment=self.vault.deployment_id,request_hash=hashlib.sha256(raw).digest(),status=status,body=body,sequence=seq)),config['kid'],signer,RESPONSE_TYPE)
+        out=sign_for_role(encode(dict(profile=PROFILE,deployment=self.vault.deployment_id,request_hash=hashlib.sha256(raw).digest(),status=status,body=body,sequence=seq)),config['kid'],signer,RESPONSE_TYPE,role='gateway')
         if len(out)>MAX_FRAME:raise Rejected('GW_RESPONSE_SIZE')
         return out
 
@@ -300,7 +301,7 @@ class PublicGatewayLedger(OrderedPublicationSender):
             return
         config=self.gateway_config();counts={};submitted=set();challenges=set();proofs=set();paused={};controls=set()
         for row in rows:
-            obj=parse_request(row['request']);key=self.key(row['tenant'],row['kid']);verify_sign1(row['request'],key['public_key'],REQUEST_TYPE)
+            obj=parse_request(row['request']);key=self.key(row['tenant'],row['kid']);verify_for_role(row['request'],key['public_key'],REQUEST_TYPE,role='principal')
             if (obj['deployment']!=self.vault.deployment_id or obj['tenant']!=row['tenant'] or obj['domain']!=row['domain_id'] or obj['kid']!=row['kid'] or obj['request_id']!=row['request_id'] or obj['actor']!=key['actor']):raise Rejected('GW_AUDIT_FAILED')
             principal=self.db.execute('SELECT * FROM gw_principals WHERE tenant=? AND kid=? AND domain_id=?',(row['tenant'],row['kid'],row['domain_id'])).fetchone()
             if principal is None or principal['certificate']!=row['peer']:raise Rejected('GW_AUDIT_FAILED')

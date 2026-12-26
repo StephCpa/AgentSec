@@ -9,7 +9,8 @@ import json
 import secrets
 from scheduled_ledger import ScheduledLedger, Rejected
 from dp_ledger import MECHANISM, PROFILE, EPSILON_COST, DELTA_COST
-from wire import parse_action, parse_proof, inspect_sign1, verify_sign1, identifier
+from crypto_profiles import V1
+from wire import parse_action, parse_proof, inspect_sign1, verify_for_role, identifier
 
 SCHEMA='''
 CREATE TABLE IF NOT EXISTS signing_keys (
@@ -53,7 +54,7 @@ class SignedLedger(ScheduledLedger):
     def install_key(self,tenant,kid,actor,role,public_key,not_before=0,expires_at=2**62):
         # Trusted bootstrap; immutable key records, no implicit cross-role reuse.
         identifier(tenant); identifier(actor)
-        if type(kid) is not bytes or not 1<=len(kid)<=32 or type(public_key) is not bytes or len(public_key)!=32:
+        if not V1.valid_key(kid,public_key):
             raise Rejected('INVALID_KEY')
         if role not in ('instance','root','permit','receipt'): raise Rejected('INVALID_KEY_ROLE')
         if type(not_before) is not int or type(expires_at) is not int or not 0<=not_before<expires_at<=2**62:
@@ -129,7 +130,7 @@ class SignedLedger(ScheduledLedger):
         if action['mechanism'] not in self.supported_mechanisms or action['accountant']!=PROFILE: raise Rejected('PROFILE_MISMATCH')
         if (action['epsilon_max'],action['delta_max'])!=(EPSILON_COST,DELTA_COST): raise Rejected('COST_LIMIT_MISMATCH')
         self.validate_wire_parameters(action)
-        _,proof=verify_sign1(proof_wire,key['public_key'],self.proof_object_type); proof=self.parse_wire_proof(proof)
+        _,proof=verify_for_role(proof_wire,key['public_key'],self.proof_object_type,role=key['role']); proof=self.parse_wire_proof(proof)
         if proof['profile']!=action['profile']: raise Rejected('PROOF_PROFILE_BINDING')
         digest=hashlib.sha256(raw).digest()
         if proof['action_digest']!=digest: raise Rejected('PROOF_ACTION_BINDING')
@@ -187,7 +188,8 @@ class SignedLedger(ScheduledLedger):
             if not proofs: errors.append('MISSING_ACCEPTED_PROOF')
             for record in proofs:
                 try:
-                    kid,proof=verify_sign1(record['proof_wire'],self.key(op['tenant'],row['kid'])['public_key'],self.proof_object_type)
+                    key=self.key(op['tenant'],row['kid'])
+                    kid,proof=verify_for_role(record['proof_wire'],key['public_key'],self.proof_object_type,role=key['role'])
                     proof=self.parse_wire_proof(proof)
                     if (kid!=row['kid'] or proof['action_digest']!=row['digest'] or
                         proof['proof_id']!=record['proof_id'] or proof['challenge']!=record['nonce']):
